@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  * 严格遵循生产级零 Demo、纯净空租户原则：
  * 1. 绝不自动向空库灌入虚假 Demo 智能体、流程或演示知识库；
  * 2. 纯净部署时，智能体表、工作流表、知识库表保持纯净空状态，交由客户或管理员通过界面 CRUD 自行创建，或由 SQL 脚本按需导入；
- * 3. 仅注册核心底层系统级受控工具（SQL查询、数学公式、IBAN校验、统一信用代码核验），确保系统具备基础运行时调度能力。
+ * 3. 仅注册实际存在且受控的数学公式、IBAN 校验和统一信用代码核验工具；不注册任意 SQL 执行工具。
  */
 @Component
 public class DatabaseDataInitializer implements CommandLineRunner {
@@ -39,18 +39,9 @@ public class DatabaseDataInitializer implements CommandLineRunner {
      * 仅注册系统底层真实受控工具（确保运行时具备可执行函数）
      */
     private void initSystemToolsIfEmpty() {
+        // Remove the legacy SQL tool from existing local databases as well as fresh installs.
+        toolRepository.deleteByFunctionName("query_enterprise_db");
         if (toolRepository.count() > 0) return;
-
-        McpTool t1 = new McpTool();
-        t1.setId("tool-db-query");
-        t1.setServerName("enterprise-database");
-        t1.setFunctionName("query_enterprise_db");
-        t1.setDisplayName("企业数据库只读查询");
-        t1.setDescription("受控只读 SQL 查询：执行只读查询，遇到修改操作自动拦截");
-        t1.setCategory("SYSTEM");
-        t1.setEnabled(true);
-        t1.setParametersSchema("{\n  \"sql\": \"SELECT id, title, created_at FROM chat_session\"\n}");
-        toolRepository.save(t1);
 
         McpTool t2 = new McpTool();
         t2.setId("tool-calc");
