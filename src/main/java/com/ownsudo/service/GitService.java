@@ -17,6 +17,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -93,6 +96,114 @@ public class GitService {
 
     public Optional<GitRepositoryEntity> getById(String id) {
         return repository.findById(id);
+    }
+
+    private void validateRepoUrl(String rawUrl, String authType) {
+        String value = rawUrl == null ? "" : rawUrl.trim();
+        boolean sshUrl = false;
+        String host;
+        String path;
+
+        if (value.startsWith("git@")) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("^git@([^:]+):(.+)$").matcher(value);
+            if (!matcher.matches()) throw new IllegalArgumentException("Invalid SSH repository URL");
+            host = matcher.group(1).toLowerCase(Locale.ROOT);
+            path = matcher.group(2);
+            sshUrl = true;
+        } else {
+            URI uri;
+            try {
+                uri = URI.create(value);
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException("Invalid repository URL");
+            }
+            host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            path = uri.getPath() == null ? "" : uri.getPath();
+            if ("ssh".equalsIgnoreCase(uri.getScheme())) {
+                sshUrl = true;
+                if (uri.getUserInfo() != null && !"git".equalsIgnoreCase(uri.getUserInfo())) {
+                    throw new SecurityException("SSH repository URLs may only use the git user");
+                }
+                if (uri.getPort() != -1 && uri.getPort() != 22) {
+                    throw new SecurityException("Non-standard SSH ports are not allowed");
+                }
+            } else if ("https".equalsIgnoreCase(uri.getScheme())) {
+                if (uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
+                    throw new SecurityException("HTTPS repository URLs cannot contain embedded credentials, query or fragment");
+                }
+                if (uri.getPort() != -1 && uri.getPort() != 443) {
+                    throw new SecurityException("Non-standard HTTPS ports are not allowed");
+                }
+            } else {
+                throw new SecurityException("Only HTTPS and SSH repository URLs are supported");
+            }
+        }
+
+        if (host.isBlank() || path.isBlank() || path.contains("..") || path.contains("\\")
+                || path.contains("?") || path.contains("#")) {
+            throw new SecurityException("Invalid repository host or path");
+        }
+        if (sshUrl != "ssh".equalsIgnoreCase(authType)) {
+            throw new SecurityException("SSH URLs require SSH authentication; HTTPS URLs require token or no authentication");
+        }
+
+        Set<String> allowed = new HashSet<>(Set.of("github.com", "gitlab.com", "gitee.com", "bitbucket.org"));
+        if (allowedGitHosts != null) {
+            Arrays.stream(allowedGitHosts.split(","))
+                    .map(String::trim)
+                    .filter(valuePart -> !valuePart.isEmpty())
+                    .map(valuePart -> valuePart.toLowerCase(Locale.ROOT))
+                    .forEach(allowed::add);
+        }
+        if (!allowed.contains(host)) {
+            throw new SecurityException("Git host is not allowlisted; configure OWNAGENT_GIT_ALLOWED_HOSTS for custom hosts");
+        }
+    }
+
+    private File configureSsh(String sshKey, Map<String, String> env) throws IOException {
+        String keyPath;
+        File tempKeyFile = null;
+        if (sshKey == null || sshKey.isBlank() || "SYSTEM".equalsIgnoreCase(sshKey.trim())) {
+            if (!allowSystemSshKey) {
+                throw new SecurityException("Server default SSH identity is disabled; provide a dedicated private key");
+            }
+            keyPath = Paths.get(System.getProperty("user.home"), ".ssh", "id_ed25519").toAbsolutePath().toString();
+        } else {
+            tempKeyFile = File.createTempFile("ownagent-git-ssh-", ".key");
+            Files.writeString(tempKeyFile.toPath(), sshKey.trim(), StandardCharsets.UTF_8);
+            try {
+                Files.setPosixFilePermissions(tempKeyFile.toPath(), PosixFilePermissions.fromString("rw-------"));
+            } catch (UnsupportedOperationException ignored) {
+                tempKeyFile.setReadable(false, false);
+                tempKeyFile.setReadable(true, true);
+                tempKeyFile.setWritable(false, false);
+                tempKeyFile.setWritable(true, true);
+            }
+            keyPath = tempKeyFile.getAbsolutePath();
+        }
+
+        Path knownHosts = configuredKnownHostsFile == null || configuredKnownHostsFile.isBlank()
+                ? Paths.get(System.getProperty("user.home"), ".ssh", "known_hosts")
+                : Paths.get(configuredKnownHostsFile.trim());
+        if (!Files.isRegularFile(knownHosts)) {
+            if (tempKeyFile != null) tempKeyFile.delete();
+            throw new SecurityException("SSH known_hosts file is required; configure OWNAGENT_GIT_KNOWN_HOSTS_FILE");
+        }
+
+        String command = "ssh -i \"" + keyPath.replace("\\", "/")
+                + "\" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+                + " -o UserKnownHostsFile=\"" + knownHosts.toAbsolutePath().toString().replace("\\", "/")
+                + "\" -o ForwardAgent=no -o ClearAllForwardings=yes";
+        env.put("GIT_SSH_COMMAND", command);
+        return tempKeyFile;
+    }
+
+    private void configureTokenAuth(String accessToken, Map<String, String> env) {
+        if (accessToken == null || accessToken.isBlank()) return;
+        env.put("GIT_CONFIG_COUNT", "1");
+        env.put("GIT_CONFIG_KEY_0", "http.extraheader");
+        env.put("GIT_CONFIG_VALUE_0", "AUTHORIZATION: bearer " + accessToken.trim());
     }
 
     public static String normalizeRepoUrl(String url) {
