@@ -18,21 +18,15 @@ public class FinOpsService {
     @Autowired
     private NodeExecutionRepository nodeExecutionRepository;
 
-    /**
-     * Return only measured runtime counters. Provider cost, labor savings and ROI
-     * are intentionally omitted until their source data is actually persisted.
-     */
     public Map<String, Object> getFinOpsMetrics() {
         var instances = instanceRepository.findAll();
         long totalInstances = instances.size();
         long completedInstances = instances.stream()
-                .filter(i -> "COMPLETED".equalsIgnoreCase(i.getStatus()))
-                .count();
+                .filter(i -> "COMPLETED".equalsIgnoreCase(i.getStatus())).count();
         long failedInstances = instances.stream()
-                .filter(i -> "FAILED".equalsIgnoreCase(i.getStatus()))
-                .count();
+                .filter(i -> "FAILED".equalsIgnoreCase(i.getStatus())).count();
         long totalTokens = nodeExecutionRepository.findAll().stream()
-                .mapToLong(e -> e.getCostTokens() != null ? e.getCostTokens() : 0)
+                .mapToLong(e -> e.getCostTokens() == null ? 0L : e.getCostTokens())
                 .sum();
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -42,7 +36,7 @@ public class FinOpsService {
         result.put("totalTokensRecorded", totalTokens);
         result.put("costAvailable", false);
         result.put("costUnavailableReason",
-                "当前执行记录未持久化可核验的 Provider 价格与实际账单；不推算费用、节省工时或 ROI。");
+                "当前没有可核验的 Provider 价格与实际账单数据，因此不估算费用、节省工时或 ROI。");
         result.put("timestamp", LocalDateTime.now().toString());
         return result;
     }
