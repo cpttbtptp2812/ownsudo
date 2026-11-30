@@ -502,7 +502,7 @@ public class LlmClientService {
 
     public Map<String, Object> testLlmConnection(String customBaseUrl, String customApiKey, String customModel) {
         String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "").trim();
-        String apiKey = (customApiKey != null && !customApiKey.isBlank()) ? customApiKey.trim() : getConfig("LLM_API_KEY", "");
+        String apiKey = (customApiKey != null && !customApiKey.isBlank()) ? customApiKey.trim() : getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
         String model = (customModel != null && !customModel.isBlank()) ? customModel.trim() : getConfig("LLM_MODEL", "").trim();
         if (baseUrl.isBlank() || model.isBlank()) {
             return Map.of("ok", false, "msg", "请先配置模型服务地址和模型名称");
