@@ -702,7 +702,7 @@ export async function fetchWorkflowDefinitionApi(id: string): Promise<PipelineIt
           : d.tags
         : [],
       version: d.version || "v1.0.0",
-      enabled: d.enabled !== false,
+      enabled: d.enabled === true,
       sortOrder: d.sortOrder || 0,
       updatedAt: d.updatedAt ? new Date(d.updatedAt).toLocaleDateString() : "—",
       topologyJson: d.topologyJson || "",
@@ -979,8 +979,8 @@ function mapGitRepositoryFromApi(d: any): GitRepositoryConfig {
     accessTokenConfigured: d.accessTokenConfigured === true,
     sshKeyConfigured: d.sshKeyConfigured === true,
     localPath: d.localPath,
-    pollingIntervalMinutes: d.pollingIntervalMinutes ?? 5,
-    autoAnalyzeCommit: d.autoAnalyzeCommit !== false,
+    pollingIntervalMinutes: d.pollingIntervalMinutes ?? undefined,
+    autoAnalyzeCommit: d.autoAnalyzeCommit === true,
     enabled: d.enabled !== false,
     status: (d.status || "unverified").toLowerCase() as "connected" | "disconnected" | "connecting" | "error" | "unverified",
     lastCommitSha: d.lastCommitSha,
@@ -1026,9 +1026,9 @@ export async function saveGitRepositoryApi(
     accessToken: repo.accessToken,
     sshKey: repo.sshKey,
     localPath: repo.localPath,
-    pollingIntervalMinutes: repo.pollingIntervalMinutes ?? 5,
-    autoAnalyzeCommit: repo.autoAnalyzeCommit !== false,
-    enabled: repo.enabled !== false,
+    pollingIntervalMinutes: repo.pollingIntervalMinutes,
+    autoAnalyzeCommit: repo.autoAnalyzeCommit === true,
+    enabled: repo.enabled === true,
   };
 
   const res = await apiFetch("/api/git/repositories", {
