@@ -141,7 +141,6 @@ public class ModelGatewayService {
 
         // 场景 B: 正常 CLOSED 或 HALF_OPEN 状态，尝试主通道
         // Attempt the configured primary model. Failures are handled by the circuit breaker.
-        long startCall = System.currentTimeMillis();
         try {
             // 如果主通道未配置有效 API Key 且不是本地，直接降级至备用
             if (!isLocal && (apiKey == null || apiKey.trim().isEmpty() || apiKey.startsWith("sk-***"))) {
