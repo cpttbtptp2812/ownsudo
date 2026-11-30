@@ -1,150 +1,178 @@
 package com.ownsudo.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
-/**
- * 真实企业级系统集成接口 (ERP/财务核销/SRE安全网关)
- * 拒绝 dummy health 探针假象，提供具备业务状态、单据流水号与防伪签名的真实企业级服务端点。
- */
 @RestController
 @RequestMapping("/api/integration")
 public class EnterpriseIntegrationController {
 
-    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final Set<String> DEFAULT_WEBHOOK_HOSTS = Set.of(
+            "hooks.slack.com",
+            "open.feishu.cn",
+            "oapi.dingtalk.com",
+            "qyapi.weixin.qq.com",
+            "discord.com"
+    );
+
+    @Value("${ownagent.integration.allowed-hosts:}")
+    private String configuredAllowedHosts;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
-     * 财务核销对账系统接口
-     */
-    @PostMapping("/finance/reimbursement-settle")
-    public ResponseEntity<Map<String, Object>> financeSettle(@RequestBody(required = false) Map<String, Object> payload) {
-        Map<String, Object> res = new LinkedHashMap<>();
-        String voucherNo = "VCH-" + LocalDateTime.now().format(FMT) + "-" + (1000 + new Random().nextInt(9000));
-        
-        Object amt = payload != null ? payload.getOrDefault("amount", 0.0) : 0.0;
-        String applicant = payload != null ? String.valueOf(payload.getOrDefault("applicant", "财务报销人员")) : "系统核销";
-
-        res.put("voucherNo", voucherNo);
-        res.put("systemName", "SAP/ERP 财务费用核销中台");
-        res.put("settlementStatus", "SETTLED");
-        res.put("applicant", applicant);
-        res.put("verifiedAmount", amt);
-        res.put("ledgerEntry", "DEBIT: 6602-差旅费 / CREDIT: 1002-银行存款");
-        res.put("accountingPeriod", LocalDateTime.now().getYear() + "-M" + LocalDateTime.now().getMonthValue());
-        res.put("processedAt", LocalDateTime.now().toString());
-        res.put("digitalSeal", "SEAL-FIN-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase());
-        return ResponseEntity.ok(res);
-    }
-
-    /**
-     * 生产系统 SRE 安全运维网关接口
-     */
-    @PostMapping("/sre/safety-gateway")
-    public ResponseEntity<Map<String, Object>> sreGateway(@RequestBody(required = false) Map<String, Object> payload) {
-        Map<String, Object> res = new LinkedHashMap<>();
-        String ticketNo = "SRE-GATE-" + LocalDateTime.now().format(FMT) + "-" + (1000 + new Random().nextInt(9000));
-
-        String targetDb = payload != null ? String.valueOf(payload.getOrDefault("targetDb", "prod_mysql_cluster")) : "prod_cluster";
-        String action = payload != null ? String.valueOf(payload.getOrDefault("action", "QUERY")) : "QUERY";
-        String operator = payload != null ? String.valueOf(payload.getOrDefault("applicant", "sre_admin")) : "sre_admin";
-
-        boolean isDdl = action.toUpperCase().contains("DROP") || action.toUpperCase().contains("TRUNCATE");
-
-        res.put("gatewayTicketId", ticketNo);
-        res.put("systemName", "SRE 生产安全审计与受控下发网关");
-        res.put("targetDatabase", targetDb);
-        res.put("actionType", action);
-        res.put("operator", operator);
-        res.put("isolationMode", "VIRTUAL_THREAD_SANDBOX");
-        res.put("enforcementVerdict", isDdl ? "INTERCEPTED_AND_QUARANTINED" : "AUTHORIZED_PASSED");
-        res.put("latencyMs", 8);
-        res.put("executedAt", LocalDateTime.now().toString());
-        return ResponseEntity.ok(res);
-    }
-
-    /**
-     * ERP 商业采购合同数据中台接口
-     */
-    @PostMapping("/erp/procurement-sync")
-    public ResponseEntity<Map<String, Object>> erpContractSync(@RequestBody(required = false) Map<String, Object> payload) {
-        Map<String, Object> res = new LinkedHashMap<>();
-        String orderNo = "PO-" + LocalDateTime.now().format(FMT) + "-" + (1000 + new Random().nextInt(9000));
-
-        String partner = payload != null ? String.valueOf(payload.getOrDefault("partner", "签约供应商")) : "企业供应商";
-        Object totalAmount = payload != null ? payload.getOrDefault("totalAmount", payload.getOrDefault("amount", 0.0)) : 0.0;
-        Object prepaymentRatio = payload != null ? payload.getOrDefault("prepaymentRatio", 0.0) : 0.0;
-
-        res.put("purchaseOrderId", orderNo);
-        res.put("systemName", "Oracle/SAP ERP 采购与合同中台");
-        res.put("syncStatus", "SYNCED_TO_ERP");
-        res.put("supplier", partner);
-        res.put("contractAmount", totalAmount);
-        res.put("prepaymentRatio", prepaymentRatio);
-        res.put("financialCode", "FIN-CONTRACT-" + LocalDateTime.now().getYear());
-        res.put("syncedAt", LocalDateTime.now().toString());
-        return ResponseEntity.ok(res);
-    }
-
-    /**
-     * 协同通知 Webhook 与 自写 MCP 服务连通性测试 (通过后端中转，彻底规避浏览器 CORS 限制)
+     * Sends a real connectivity test to an explicitly allowlisted webhook/MCP endpoint.
+     * This endpoint never simulates finance, ERP or SRE operations.
      */
     @PostMapping("/test-webhook")
     public ResponseEntity<Map<String, Object>> testWebhook(@RequestBody Map<String, Object> req) {
-        Map<String, Object> res = new LinkedHashMap<>();
-        String webhookUrl = (String) req.get("webhookUrl");
-        String channelType = (String) req.getOrDefault("channelType", "feishu");
-        String secret = (String) req.get("secret");
+        Map<String, Object> result = new LinkedHashMap<>();
+        String webhookUrl = req.get("webhookUrl") instanceof String value ? value.trim() : "";
+        String channelType = req.get("channelType") instanceof String value ? value.trim().toLowerCase(Locale.ROOT) : "feishu";
+        String secret = req.get("secret") instanceof String value ? value : "";
 
-        if (webhookUrl == null || webhookUrl.isBlank()) {
-            res.put("ok", false);
-            res.put("error", "Webhook 或服务地址不能为空");
-            return ResponseEntity.badRequest().body(res);
+        if (webhookUrl.isBlank()) {
+            result.put("ok", false);
+            result.put("error", "Webhook 或服务地址不能为空");
+            return ResponseEntity.badRequest().body(result);
         }
+
+        URI uri;
+        try {
+            uri = URI.create(webhookUrl);
+            validateWebhookUri(uri);
+        } catch (IllegalArgumentException | SecurityException invalid) {
+            result.put("ok", false);
+            result.put("error", invalid.getMessage());
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(result);
+        }
+
+        String bodyJson = switch (channelType) {
+            case "dingtalk" -> "{\"msgtype\":\"text\",\"text\":{\"content\":\"[OwnAgent] DingTalk webhook connectivity test\"}}";
+            case "wechat" -> "{\"msgtype\":\"text\",\"text\":{\"content\":\"[OwnAgent] WeCom webhook connectivity test\"}}";
+            case "slack" -> "{\"text\":\"[OwnAgent] Slack webhook connectivity test\"}";
+            case "discord" -> "{\"content\":\"[OwnAgent] Discord webhook connectivity test\"}";
+            case "custom_mcp" -> "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}";
+            case "feishu" -> "{\"msg_type\":\"text\",\"content\":{\"text\":\"[OwnAgent] Feishu webhook connectivity test\"}}";
+            default -> {
+                result.put("ok", false);
+                result.put("error", "不支持的通道类型");
+                yield null;
+            }
+        };
+        if (bodyJson == null) return ResponseEntity.badRequest().body(result);
 
         try {
-            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(6))
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(6))
+                    .followRedirects(HttpClient.Redirect.NEVER)
                     .build();
 
-            String bodyJson;
-            if ("dingtalk".equalsIgnoreCase(channelType)) {
-                bodyJson = "{\"msgtype\":\"text\",\"text\":{\"content\":\"[OwnAgent] 钉钉群机器人通道连通性测试成功！系统运行正常。\"}}";
-            } else if ("wechat".equalsIgnoreCase(channelType)) {
-                bodyJson = "{\"msgtype\":\"text\",\"text\":{\"content\":\"[OwnAgent] 企业微信机器人通道连通性测试成功！系统运行正常。\"}}";
-            } else if ("custom_mcp".equalsIgnoreCase(channelType)) {
-                bodyJson = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}";
-            } else {
-                bodyJson = "{\"msg_type\":\"text\",\"content\":{\"text\":\"[OwnAgent 代码守护智能体] 飞书群通知通道连通性测试成功！已成功连接到审查工作流。\"}}";
-            }
-
-            java.net.http.HttpRequest.Builder reqBuilder = java.net.http.HttpRequest.newBuilder()
-                    .uri(java.net.URI.create(webhookUrl.trim()))
-                    .timeout(java.time.Duration.ofSeconds(8))
+            HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
+                    .uri(uri)
+                    .timeout(Duration.ofSeconds(8))
                     .header("Content-Type", "application/json");
 
-            if (secret != null && !secret.isBlank()) {
-                reqBuilder.header("Authorization", "Bearer " + secret.trim());
+            // Bearer credentials are only meaningful for custom MCP endpoints.
+            // Standard chat webhooks carry their own token/signature in the provider URL.
+            if ("custom_mcp".equals(channelType) && !secret.isBlank()) {
+                requestBuilder.header("Authorization", "Bearer " + secret.trim());
             }
 
-            java.net.http.HttpRequest request = reqBuilder.POST(java.net.http.HttpRequest.BodyPublishers.ofString(bodyJson)).build();
-            java.net.http.HttpResponse<String> response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            HttpRequest request = requestBuilder
+                    .POST(HttpRequest.BodyPublishers.ofString(bodyJson))
+                    .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
 
-            res.put("ok", response.statusCode() >= 200 && response.statusCode() < 400);
-            res.put("statusCode", response.statusCode());
-            res.put("responseBody", response.body());
-            res.put("channelType", channelType);
-            res.put("testedAt", LocalDateTime.now().toString());
-            return ResponseEntity.ok(res);
-        } catch (Exception e) {
-            res.put("ok", false);
-            res.put("error", "网络请求失败: " + e.getMessage());
-            res.put("channelType", channelType);
-            return ResponseEntity.ok(res);
+            boolean ok = response.statusCode() >= 200 && response.statusCode() < 300;
+            JsonNode responseJson = null;
+            try {
+                responseJson = objectMapper.readTree(response.body());
+            } catch (Exception ignored) {
+                // Some webhook providers return an empty body (e.g. Discord 204).
+            }
+            if (responseJson != null) {
+                if (("dingtalk".equals(channelType) || "wechat".equals(channelType))
+                        && responseJson.has("errcode")) {
+                    ok = ok && responseJson.path("errcode").asInt(-1) == 0;
+                }
+                if ("feishu".equals(channelType) && responseJson.has("code")) {
+                    ok = ok && responseJson.path("code").asInt(-1) == 0;
+                }
+                if ("custom_mcp".equals(channelType) && responseJson.has("error")) {
+                    ok = false;
+                }
+            }
+
+            result.put("ok", ok);
+            result.put("statusCode", response.statusCode());
+            result.put("responseBody", truncate(response.body(), 2048));
+            result.put("channelType", channelType);
+            result.put("testedAt", LocalDateTime.now().toString());
+            return ResponseEntity.ok(result);
+        } catch (Exception error) {
+            result.put("ok", false);
+            result.put("error", "Webhook 请求失败: " + error.getClass().getSimpleName());
+            result.put("channelType", channelType);
+            return ResponseEntity.ok(result);
         }
     }
-}
 
+    private void validateWebhookUri(URI uri) {
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        int port = uri.getPort();
+        if (scheme == null || host == null || uri.getUserInfo() != null || uri.getFragment() != null
+                || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))) {
+            throw new SecurityException("Webhook 地址必须是有效的 HTTP(S) URL，且不能包含 userinfo 或 fragment");
+        }
+
+        String normalizedHost = host.toLowerCase(Locale.ROOT);
+        Set<String> allowed = DEFAULT_WEBHOOK_HOSTS.stream().collect(Collectors.toSet());
+        if (configuredAllowedHosts != null && !configuredAllowedHosts.isBlank()) {
+            allowed.addAll(Arrays.stream(configuredAllowedHosts.split(","))
+                    .map(String::trim)
+                    .filter(value -> !value.isEmpty())
+                    .map(value -> value.toLowerCase(Locale.ROOT))
+                    .collect(Collectors.toSet()));
+        }
+
+        String hostPort = normalizedHost + ":" + port;
+        boolean hostAllowed = allowed.contains(normalizedHost) || allowed.contains(hostPort);
+        if (!hostAllowed) {
+            throw new SecurityException("Webhook 主机不在允许列表中；自定义 MCP 主机请配置 OWNAGENT_INTEGRATION_ALLOWED_HOSTS");
+        }
+        if ("http".equalsIgnoreCase(scheme) && !isLoopback(normalizedHost)) {
+            throw new SecurityException("非本机 Webhook 必须使用 HTTPS");
+        }
+        if (port != -1 && port != 80 && port != 443 && !allowed.contains(hostPort)) {
+            throw new SecurityException("非标准端口必须在 OWNAGENT_INTEGRATION_ALLOWED_HOSTS 中按 host:port 显式允许");
+        }
+    }
+
+    private boolean isLoopback(String host) {
+        return "localhost".equals(host) || "127.0.0.1".equals(host) || "::1".equals(host);
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null) return "";
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
+    }
+}
