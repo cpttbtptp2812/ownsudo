@@ -597,27 +597,12 @@ public class LlmClientService {
             onReasoning.accept("检测到当前大模型推理端点未配置有效 API Key 或网络未就绪，输出服务状态诊断...");
         }
 
-        String notice = "> ⚠️ **【大模型服务未就绪】**\n\n"
-                + "系统检测到当前大模型端点尚未连通或未配置有效 API Key，无法完成实时 LLM 推理。\n\n"
-                + "**如何启用实时模型推理：**\n"
-                + "1. **配置云端大模型**：前往左侧导航栏 **「设置 / 治理」**，填入通义千问 (DashScope)、DeepSeek 或 OpenAI 的 API Key 并保存；\n"
-                + "2. **启动本地 Ollama**：在本地终端启动 `ollama run deepseek-r1:8b`（默认端口 11434），系统会自动连通本地模型；\n"
-                + "3. **知识库 RAG 与缓存依然可用**：若命中企业知识库或精确哈希，上方已真实呈现知识切片与毫秒级降本缓存。\n";
+        String notice = "> ⚠️ **模型服务未就绪**\n\n"
+                + "本次请求未调用模型供应商，也没有生成模型回复。请先在设置中配置模型服务地址、模型名称和所需 API Key，再执行连接测试。\n\n"
+                + "本地模型需要在后端运行环境中部署并显式配置端点；仅在你的个人电脑上启动 Ollama 不会自动让云端后端访问到它。";
 
-        int chunkSize = 8;
-        for (int i = 0; i < notice.length(); i += chunkSize) {
-            if (!isClientConnected.get()) {
-                break;
-            }
-            int end = Math.min(i + chunkSize, notice.length());
-            onDelta.accept(notice.substring(i, end));
-            try {
-                Thread.sleep(15);
-            } catch (InterruptedException ignored) {}
-        }
-
-        if (onUsage != null) {
-            onUsage.accept(0, 0);
+        if (isClientConnected.get()) {
+            onDelta.accept(notice);
         }
     }
 }
