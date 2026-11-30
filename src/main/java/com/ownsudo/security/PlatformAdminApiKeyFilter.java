@@ -51,10 +51,10 @@ public class PlatformAdminApiKeyFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
 
-        if (configuredApiKey.isBlank()) {
+        if (configuredApiKey.length() < 32) {
             writeError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
                     "ADMIN_AUTH_NOT_CONFIGURED",
-                    "Platform admin authentication is not configured on this server");
+                    "Platform admin authentication requires a key with at least 32 characters");
             return;
         }
 
