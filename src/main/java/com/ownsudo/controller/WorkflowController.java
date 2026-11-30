@@ -99,14 +99,23 @@ public class WorkflowController {
 
     @PostMapping("/run")
     public ResponseEntity<Map<String, Object>> runWorkflow(@RequestBody(required = false) RunWorkflowRequest req) {
-        if (req == null) req = new RunWorkflowRequest();
-        WorkflowInstance instance = engineService.startWorkflow(req.getWorkflowId(), req.getTriggeredBy(), req.getInputParams());
-        return ResponseEntity.ok(Map.of(
-            "instanceId", instance.getId(),
-            "status", instance.getStatus(),
-            "workflowId", instance.getWorkflowId(),
-            "startedAt", instance.getStartedAt()
-        ));
+        if (req == null || req.getWorkflowId() == null || req.getWorkflowId().isBlank()
+                || req.getTriggeredBy() == null || req.getTriggeredBy().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "workflowId and triggeredBy are required"));
+        }
+        try {
+            WorkflowInstance instance = engineService.startWorkflow(
+                    req.getWorkflowId(), req.getTriggeredBy(), req.getInputParams());
+            return ResponseEntity.ok(Map.of(
+                    "instanceId", instance.getId(),
+                    "status", instance.getStatus(),
+                    "workflowId", instance.getWorkflowId(),
+                    "startedAt", instance.getStartedAt()
+            ));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     @GetMapping("/instances")
@@ -172,23 +181,33 @@ public class WorkflowController {
         Map<String, List<String>> deps = new HashMap<>();
 
         try {
+            if (def.getTopologyJson() == null || def.getTopologyJson().isBlank()) {
+                return ResponseEntity.unprocessableEntity().body(Map.of("error", "Workflow topology is empty"));
+            }
             List<Map<String, Object>> nodes = objectMapper.readValue(def.getTopologyJson(), new TypeReference<>() {});
-            for (int i = 0; i < nodes.size(); i++) {
-                String nid = (String) nodes.get(i).get("id");
+            if (nodes == null || nodes.isEmpty()) {
+                return ResponseEntity.unprocessableEntity().body(Map.of("error", "Workflow topology has no nodes"));
+            }
+            for (Map<String, Object> node : nodes) {
+                String nid = String.valueOf(node.getOrDefault("id", "")).trim();
+                if (nid.isEmpty() || nodeIds.contains(nid)) {
+                    return ResponseEntity.unprocessableEntity().body(Map.of("error", "Node IDs must be present and unique"));
+                }
                 nodeIds.add(nid);
-                if (i > 0) {
-                    deps.put(nid, List.of((String) nodes.get(i - 1).get("id")));
-                } else {
-                    deps.put(nid, Collections.emptyList());
+                Object rawDependencies = node.get("dependsOn");
+                List<String> nodeDependencies = new ArrayList<>();
+                if (rawDependencies instanceof List<?> values) {
+                    for (Object value : values) nodeDependencies.add(String.valueOf(value));
+                }
+                deps.put(nid, nodeDependencies);
+            }
+            for (List<String> dependencies : deps.values()) {
+                if (!nodeIds.containsAll(dependencies)) {
+                    return ResponseEntity.unprocessableEntity().body(Map.of("error", "Topology references an unknown dependency"));
                 }
             }
         } catch (Exception e) {
-            // fallback
-            nodeIds = List.of("node-ingest-spec", "node-risk-analysis", "node-2pc-gate", "node-mcp-sql-exec", "node-audit-ledger");
-            deps.put("node-risk-analysis", List.of("node-ingest-spec"));
-            deps.put("node-2pc-gate", List.of("node-risk-analysis"));
-            deps.put("node-mcp-sql-exec", List.of("node-2pc-gate"));
-            deps.put("node-audit-ledger", List.of("node-mcp-sql-exec"));
+            return ResponseEntity.unprocessableEntity().body(Map.of("error", "Workflow topology JSON is invalid"));
         }
 
         TarjanSccService.TarjanReport report = tarjanSccService.analyzeGraph(nodeIds, deps);
@@ -200,8 +219,11 @@ public class WorkflowController {
      */
     @PostMapping("/rag/hybrid-search")
     public ResponseEntity<?> hybridSearch(@RequestBody(required = false) Map<String, Object> req) {
-        String query = req != null && req.containsKey("query") ? String.valueOf(req.get("query")) : "跨行资金清算 备付金 零信任";
-        int limit = req != null && req.containsKey("limit") ? ((Number) req.get("limit")).intValue() : 5;
+        String query = req != null && req.get("query") != null ? String.valueOf(req.get("query")).trim() : "";
+        if (query.isBlank()) return ResponseEntity.badRequest().body(Map.of("error", "query is required"));
+        int limit = 5;
+        if (req != null && req.get("limit") instanceof Number number) limit = number.intValue();
+        if (limit < 1 || limit > 50) return ResponseEntity.badRequest().body(Map.of("error", "limit must be between 1 and 50"));
         List<HybridRagService.RagChunk> results = hybridRagService.hybridSearch(query, limit);
         return ResponseEntity.ok(Map.of("query", query, "results", results, "totalRetrieved", results.size()));
     }
@@ -245,9 +267,10 @@ public class WorkflowController {
      */
     @PostMapping("/plan")
     public ResponseEntity<?> planWorkflow(@RequestBody(required = false) Map<String, Object> req) {
-        String prompt = req != null && req.containsKey("prompt") ? String.valueOf(req.get("prompt")) : "通用自动化业务核对与数据变更任务";
-        String department = req != null && req.containsKey("department") ? String.valueOf(req.get("department")) : "Enterprise-Operations";
-        String operator = req != null && req.containsKey("operator") ? String.valueOf(req.get("operator")) : "SecOps-Director";
+        String prompt = req != null && req.get("prompt") != null ? String.valueOf(req.get("prompt")).trim() : "";
+        if (prompt.isBlank()) return ResponseEntity.badRequest().body(Map.of("error", "prompt is required"));
+        String department = req != null && req.get("department") != null ? String.valueOf(req.get("department")) : "";
+        String operator = req != null && req.get("operator") != null ? String.valueOf(req.get("operator")) : "";
         WorkflowPlannerService.PlanResult result = plannerService.planDynamicWorkflow(prompt, department, operator);
         return ResponseEntity.ok(result);
     }
