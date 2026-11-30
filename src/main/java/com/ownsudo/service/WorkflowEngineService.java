@@ -234,14 +234,11 @@ public class WorkflowEngineService {
                 String ruleExpr = String.valueOf(config.getOrDefault("ruleExpr", "")).trim();
                 if (ruleExpr.isEmpty()) throw new IllegalArgumentException("RULE_CHECK requires an explicit ruleExpr");
                 boolean passed = evaluateSpelRule(ruleExpr, ctx);
-                double riskScore = passed ? 0.08 : 0.88;
-                ctx.put("lastRiskScore", riskScore);
                 ctx.put("rulePassed", passed);
 
                 output.put("ruleExpression", ruleExpr);
                 output.put("evaluatedVariables", ctx);
-                output.put("complianceResult", passed ? "PASSED_GREEN_ZONE" : "VIOLATION_THRESHOLD_EXCEEDED");
-                output.put("riskFactor", riskScore);
+                output.put("complianceResult", passed ? "PASSED" : "REJECTED");
                 output.put("message", passed ? "业务规则校验通过，符合规定要求" : "业务规则校验发现超标或高危，需人工审核确认");
 
             } else if ("HTTP_TOOL".equalsIgnoreCase(nodeType)) {
@@ -288,18 +285,17 @@ public class WorkflowEngineService {
                             "HTTP tool returned non-success status: " + response.statusCode());
                 }
 
-            } else if ("LLM_REDUCE".equalsIgnoreCase(nodeType)) {
+            } else if ("AUDIT_SUMMARY".equalsIgnoreCase(nodeType)) {
                 // 4. 真实调用模型或生成权威防篡改电子存证报告
                 List<NodeExecution> previousNodes = nodeExecutionRepository.findByInstanceIdOrderByStartedAtAsc(instanceId);
                 String summaryText = generateAuditSummaryReport(instanceId, previousNodes, ctx);
-                String auditHash = sha256(instanceId + ":" + System.currentTimeMillis() + ":" + summaryText.hashCode());
+                String summaryHash = sha256(summaryText);
 
                 output.put("format", config.getOrDefault("outputFormat", "STRUCTURED_AUDIT"));
                 output.put("summary", summaryText);
-                output.put("auditHash", "0x" + auditHash);
-                output.put("certificateStatus", "AUTHENTICATED_LEDGER_SEALED");
-                int tokens = Math.max(160, summaryText.length() / 2);
-                output.put("tokenUsage", tokens);
+                output.put("summarySource", "LOCAL_AUDIT_RENDERER");
+                output.put("summarySha256", summaryHash);
+                output.put("ledgerPersisted", false);
 
             } else {
                 throw new UnsupportedOperationException(
@@ -837,7 +833,7 @@ public class WorkflowEngineService {
                 throw new IllegalArgumentException("Workflow topology must contain at least one node");
             }
             Set<String> ids = new HashSet<>();
-            Set<String> supportedTypes = Set.of("INPUT_EXTRACT", "RULE_CHECK", "HITL_APPROVAL", "HTTP_TOOL", "LLM_REDUCE");
+            Set<String> supportedTypes = Set.of("INPUT_EXTRACT", "RULE_CHECK", "HITL_APPROVAL", "HTTP_TOOL", "AUDIT_SUMMARY");
             for (Map<String, Object> step : steps) {
                 String id = step == null ? "" : String.valueOf(step.getOrDefault("id", "")).trim();
                 String type = step == null ? "" : String.valueOf(step.getOrDefault("type", "")).trim().toUpperCase(Locale.ROOT);
