@@ -13,6 +13,10 @@ spring:
       ddl-auto: validate
     show-sql: false
 
+ownagent:
+  workflow:
+    allowed-http-hosts: ${OWNAGENT_WORKFLOW_ALLOWED_HOSTS:}
+
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
