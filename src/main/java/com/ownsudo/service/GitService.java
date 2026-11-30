@@ -343,6 +343,287 @@ public class GitService {
         return repository.save(entity);
     }
 
+    public BranchesResult listRemoteBranches(String repoUrl, String authType, String accessToken, String sshKey) {
+        BranchesResult result = new BranchesResult();
+        File tempKeyFile = null;
+        try {
+            validateRepoUrl(repoUrl, authType);
+            Map<String, String> env = new HashMap<>();
+            if ("ssh".equalsIgnoreCase(authType)) {
+                tempKeyFile = configureSsh(sshKey, env);
+            } else if ("token".equalsIgnoreCase(authType)) {
+                configureTokenAuth(accessToken, env);
+            }
+
+            ProcessResult headResult = runProcess(
+                    List.of("git", "ls-remote", "--symref", repoUrl, "HEAD"), env, null, 15
+            );
+            if (headResult.exitCode != 0) {
+                result.error = "Unable to read remote HEAD: " + safeProcessError(headResult);
+                return result;
+            }
+            for (String line : headResult.stdout.split("\\r?\\n")) {
+                if (line.startsWith("ref: refs/heads/") && line.endsWith("\tHEAD")) {
+                    result.defaultBranch = line.substring("ref: refs/heads/".length(), line.length() - "\tHEAD".length());
+                    break;
+                }
+            }
+
+            ProcessResult branchesResult = runProcess(
+                    List.of("git", "ls-remote", "--heads", repoUrl), env, null, 15
+            );
+            if (branchesResult.exitCode != 0) {
+                result.error = "Unable to read remote branches: " + safeProcessError(branchesResult);
+                return result;
+            }
+
+            Set<String> branches = new LinkedHashSet<>();
+            for (String line : branchesResult.stdout.split("\\r?\\n")) {
+                String[] parts = line.split("\\t", 2);
+                if (parts.length == 2 && parts[1].startsWith("refs/heads/")) {
+                    branches.add(parts[1].substring("refs/heads/".length()));
+                }
+            }
+            if (branches.isEmpty()) {
+                result.error = "Remote repository returned no branch references";
+                return result;
+            }
+            result.branches.addAll(branches);
+            if (result.defaultBranch == null || !branches.contains(result.defaultBranch)) {
+                result.defaultBranch = result.branches.get(0);
+            }
+            result.ok = true;
+            return result;
+        } catch (Exception error) {
+            result.ok = false;
+            result.error = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            return result;
+        } finally {
+            if (tempKeyFile != null && tempKeyFile.exists()) tempKeyFile.delete();
+        }
+    }
+
+    public GitProbeResult testRemoteConnection(
+            String repoUrl, String branch, String authType, String accessToken, String sshKey
+    ) {
+        GitProbeResult result = new GitProbeResult();
+        File tempKeyFile = null;
+        try {
+            validateRepoUrl(repoUrl, authType);
+            String targetBranch = branch == null || branch.isBlank() ? "main" : branch.trim();
+            Map<String, String> env = new HashMap<>();
+            if ("ssh".equalsIgnoreCase(authType)) {
+                tempKeyFile = configureSsh(sshKey, env);
+            } else if ("token".equalsIgnoreCase(authType)) {
+                configureTokenAuth(accessToken, env);
+            }
+
+            ProcessResult remoteResult = runProcess(
+                    List.of("git", "ls-remote", "--heads", repoUrl, "refs/heads/" + targetBranch),
+                    env, null, 15
+            );
+            if (remoteResult.exitCode != 0) {
+                result.ok = false;
+                result.status = "error";
+                result.error = "Remote branch lookup failed: " + safeProcessError(remoteResult);
+                result.healthStatus = "error";
+                result.healthMessage = "Remote branch could not be verified";
+                return result;
+            }
+
+            String commitSha = null;
+            for (String line : remoteResult.stdout.split("\\r?\\n")) {
+                String[] parts = line.split("\\t", 2);
+                if (parts.length == 2 && parts[1].equals("refs/heads/" + targetBranch)) {
+                    commitSha = parts[0].trim();
+                    break;
+                }
+            }
+            if (commitSha == null || commitSha.isBlank()) {
+                result.ok = false;
+                result.status = "error";
+                result.error = "Branch not found on remote: " + targetBranch;
+                result.healthStatus = "error";
+                result.healthMessage = "The requested branch does not exist on the remote repository";
+                return result;
+            }
+
+            result.ok = true;
+            result.status = "connected";
+            result.branch = targetBranch;
+            result.commitSha = commitSha;
+            result.healthStatus = "warning";
+            result.healthMessage = "Remote branch is reachable; commit metadata is being read";
+            inspectCommitMetadata(repoUrl, targetBranch, env, result);
+            return result;
+        } catch (Exception error) {
+            result.ok = false;
+            result.status = "error";
+            result.error = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            result.healthStatus = "error";
+            result.healthMessage = "Repository connection check failed";
+            return result;
+        } finally {
+            if (tempKeyFile != null && tempKeyFile.exists()) tempKeyFile.delete();
+        }
+    }
+
+    private void inspectCommitMetadata(String repoUrl, String branch, Map<String, String> env, GitProbeResult result) {
+        String repoHash = md5(repoUrl + "#" + branch);
+        File cacheDir = new File(CACHE_BASE_DIR, repoHash);
+        if (!cacheDir.exists()) {
+            if (!cacheDir.mkdirs() && !cacheDir.isDirectory()) {
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote branch is reachable, but local metadata cache could not be created";
+                return;
+            }
+            ProcessResult clone = runProcess(
+                    List.of("git", "clone", "--bare", "--depth=1", "--single-branch", "--branch", branch, repoUrl, cacheDir.getAbsolutePath()),
+                    env, null, 25
+            );
+            if (clone.exitCode != 0) {
+                log.warn("Git metadata clone failed: {}", clone.stderr);
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote branch is reachable, but commit metadata could not be cloned";
+                return;
+            }
+        } else {
+            ProcessResult fetch = runProcess(
+                    List.of("git", "--git-dir=" + cacheDir.getAbsolutePath(), "fetch", "--depth=1", "origin", branch),
+                    env, null, 15
+            );
+            if (fetch.exitCode != 0) {
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote branch is reachable, but cached commit metadata could not be refreshed";
+                return;
+            }
+        }
+
+        ProcessResult logResult = runProcess(
+                List.of("git", "--git-dir=" + cacheDir.getAbsolutePath(), "log", "-1", "--format=%h|%an|%ae|%s|%ci"),
+                env, null, 10
+        );
+        if (logResult.exitCode != 0 || logResult.stdout.isBlank()) {
+            result.healthStatus = "warning";
+            result.healthMessage = "Remote branch is reachable, but latest commit metadata is unavailable";
+            return;
+        }
+
+        String[] parts = logResult.stdout.trim().split("\\|", 5);
+        if (parts.length < 4) {
+            result.healthStatus = "warning";
+            result.healthMessage = "Latest commit metadata response was incomplete";
+            return;
+        }
+        result.commitSha = parts[0].trim();
+        result.commitAuthor = parts[1].trim() + " <" + parts[2].trim() + ">";
+        result.commitMessage = parts[3].trim();
+        result.commitTime = parts.length >= 5 && !parts[4].isBlank() ? parts[4].trim() : null;
+
+        ProcessResult filesResult = runProcess(
+                List.of("git", "--git-dir=" + cacheDir.getAbsolutePath(), "log", "-1", "--name-only", "--format="),
+                env, null, 10
+        );
+        if (filesResult.exitCode != 0) {
+            result.filesCount = null;
+            result.healthStatus = "warning";
+            result.healthMessage = "Commit metadata was retrieved, but changed-file names could not be read";
+            return;
+        }
+
+        int fileCount = 0;
+        List<String> sensitiveNames = new ArrayList<>();
+        for (String fileName : filesResult.stdout.split("\\r?\\n")) {
+            String file = fileName.trim();
+            if (file.isEmpty()) continue;
+            fileCount++;
+            String lower = file.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".env") || lower.contains(".env.") || lower.endsWith(".pem")
+                    || lower.endsWith(".key") || lower.contains("id_rsa") || lower.contains("id_ed25519")
+                    || lower.contains("secret") || lower.contains("credentials")) {
+                sensitiveNames.add(file);
+            }
+        }
+        result.filesCount = fileCount;
+        if (!sensitiveNames.isEmpty()) {
+            result.healthStatus = "warning";
+            result.healthMessage = "Sensitive-looking filenames detected; file contents were not scanned: " + String.join(", ", sensitiveNames);
+        } else {
+            result.healthStatus = "healthy";
+            result.healthMessage = "Latest commit metadata and changed-file names were retrieved; filename-only sensitive-name check found no matches";
+        }
+    }
+
+    private static class ProcessResult {
+        final int exitCode;
+        final String stdout;
+        final String stderr;
+
+        ProcessResult(int exitCode, String stdout, String stderr) {
+            this.exitCode = exitCode;
+            this.stdout = stdout == null ? "" : stdout;
+            this.stderr = stderr == null ? "" : stderr;
+        }
+    }
+
+    private ProcessResult runProcess(List<String> command, Map<String, String> env, File workingDir, int timeoutSeconds) {
+        java.util.concurrent.ExecutorService readers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        Process process = null;
+        try {
+            ProcessBuilder builder = new ProcessBuilder(command);
+            if (workingDir != null) builder.directory(workingDir);
+            if (env != null) builder.environment().putAll(env);
+            process = builder.start();
+            Process running = process;
+            java.util.concurrent.Future<String> stdoutFuture = readers.submit(() -> readStream(running.getInputStream()));
+            java.util.concurrent.Future<String> stderrFuture = readers.submit(() -> readStream(running.getErrorStream()));
+
+            boolean finished = process.waitFor(Math.max(1, Math.min(timeoutSeconds, 120)), java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+                return new ProcessResult(124, stdoutFuture.get(5, java.util.concurrent.TimeUnit.SECONDS),
+                        "Process timed out after " + timeoutSeconds + " seconds");
+            }
+            return new ProcessResult(process.exitValue(),
+                    stdoutFuture.get(5, java.util.concurrent.TimeUnit.SECONDS),
+                    stderrFuture.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            if (process != null) process.destroyForcibly();
+            return new ProcessResult(130, "", "Process interrupted");
+        } catch (Exception error) {
+            if (process != null) process.destroyForcibly();
+            return new ProcessResult(1, "", "Process execution failed: " + error.getClass().getSimpleName());
+        } finally {
+            readers.shutdownNow();
+        }
+    }
+
+    private String readStream(java.io.InputStream stream) {
+        try (stream) {
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            return "";
+        }
+    }
+
+    private String safeProcessError(ProcessResult result) {
+        String error = result.stderr == null || result.stderr.isBlank() ? result.stdout : result.stderr;
+        if (error == null || error.isBlank()) return "Git process exited with code " + result.exitCode;
+        return error.length() > 1200 ? error.substring(0, 1200) : error;
+    }
+
+    private String md5(String value) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("MD5")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(digest);
+        } catch (Exception error) {
+            throw new IllegalStateException("Unable to derive Git cache key", error);
+        }
+    }
+
     public void delete(String id) {
         GitRepositoryEntity entity = repository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Repository not found: " + id));
