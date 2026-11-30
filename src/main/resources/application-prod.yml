@@ -18,6 +18,7 @@ ownagent:
     allowed-http-hosts: ${OWNAGENT_WORKFLOW_ALLOWED_HOSTS:}
   llm:
     allowed-hosts: ${OWNAGENT_LLM_ALLOWED_HOSTS:}
+    fallback-model: ${OWNAGENT_FALLBACK_MODEL:}
   integration:
     allowed-hosts: ${OWNAGENT_INTEGRATION_ALLOWED_HOSTS:}
   git:
@@ -25,7 +26,6 @@ ownagent:
     secret-encryption-key: ${OWNAGENT_GIT_SECRET_ENCRYPTION_KEY:}
     known-hosts-file: ${OWNAGENT_GIT_KNOWN_HOSTS_FILE:}
     allow-system-ssh-key: ${OWNAGENT_GIT_ALLOW_SYSTEM_SSH_KEY:false}
-    fallback-model: ${OWNAGENT_FALLBACK_MODEL:}
 
 app:
   cors:
