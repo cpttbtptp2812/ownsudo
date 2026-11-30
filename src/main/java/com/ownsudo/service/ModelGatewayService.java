@@ -138,12 +138,13 @@ public class ModelGatewayService {
             if (!isLocal && (apiKey == null || apiKey.trim().isEmpty() || apiKey.startsWith("sk-***"))) {
                 long switchStart = System.currentTimeMillis();
                 ctx.triggered = true;
-                ctx.reason = "主通道未配置有效云端 API Key，自动启用备用私有化通道";
-                ctx.switchLatencyMs = Math.max(10, System.currentTimeMillis() - switchStart);
+                ctx.reason = "主通道未配置有效 API Key；检查备用模型配置";
                 ctx.circuitState = circuitState;
 
-                onReasoning.accept("\n> ℹ️ **[网关路由通知]** 主通道未配置云端 Key，自动路由至本地私有化算力引擎。\n\n");
-                executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+                onReasoning.accept("\n> ℹ️ **[网关路由通知]** 主通道未配置 API Key，正在检查备用模型。\n\n");
+                ctx.fallbackSucceeded = executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+                ctx.switchLatencyMs = System.currentTimeMillis() - switchStart;
+                if (!ctx.fallbackSucceeded) ctx.reason = "主通道未配置 API Key，且备用模型未成功执行";
                 return ctx;
             }
 
