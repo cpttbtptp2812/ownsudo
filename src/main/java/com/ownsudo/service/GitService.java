@@ -456,15 +456,15 @@ public class GitService {
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(apiUrl))
                     .timeout(Duration.ofSeconds(12))
-                    .header("User-Agent", "Mozilla/5.0 OwnAgentPlatform/2.0")
+                    .header("User-Agent", "OwnAgentPlatform/2.0")
                     .header("Accept", "application/json");
 
-            if (!apiUrl.contains("access_token=")) {
-                if (apiUrl.contains("gitlab.com")) {
-                    reqBuilder.header("PRIVATE-TOKEN", accessToken.trim());
-                } else {
-                    reqBuilder.header("Authorization", "Bearer " + accessToken.trim());
-                }
+            if (apiUrl.contains("gitlab.com")) {
+                reqBuilder.header("PRIVATE-TOKEN", accessToken.trim());
+            } else if (apiUrl.contains("gitee.com")) {
+                reqBuilder.header("Authorization", "token " + accessToken.trim());
+            } else {
+                reqBuilder.header("Authorization", "Bearer " + accessToken.trim());
             }
 
             HttpResponse<String> resp = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
