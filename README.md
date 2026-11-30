@@ -84,7 +84,7 @@ These handlers demonstrate policy-gated execution and persisted outcomes. Each R
 
 ## Platform admin authentication
 
-All legacy Studio APIs under `/api/**` require the `X-OwnAgent-Admin-Key` header. The only unauthenticated application route is the read-only `GET /api/health` probe. Agent-facing `/api/v1/**` routes continue to require their Agent Bearer API key; tool administration and approvals retain their separate keys.
+All legacy Studio APIs under `/api/**` require the `X-OwnAgent-Admin-Key` header. The only unauthenticated application route is the read-only `GET /api/health` probe. Agent-facing `/api/v1/**` routes continue to require their Agent Bearer API key; tool administration and approvals retain their separate keys. Local Worker endpoints under `/api/v1/worker/**` additionally require `X-OwnAgent-Worker-Key`, configured with `OWNAGENT_WORKER_API_KEY`, so an Agent key alone cannot claim or complete Worker actions.
 
 Set `OWNAGENT_ADMIN_API_KEY` to a high-entropy secret (at least 32 random bytes) before starting the backend. The Studio prompts for this key and keeps it in page memory only; it is not written to localStorage or returned by the backend. If the server key is missing, legacy API requests fail closed with HTTP 503. Never place the admin key in a public source file or frontend build variable.
 
@@ -104,6 +104,7 @@ export OWNAGENT_BOOTSTRAP_AGENT_ID=ownagent-local-demo
 export OWNAGENT_BOOTSTRAP_AGENT_API_KEY="oa_live_$(openssl rand -hex 32)"
 export OWNAGENT_ADMIN_API_KEY="$(openssl rand -hex 32)"
 export OWNAGENT_TOOL_ADMIN_API_KEY="$(openssl rand -hex 32)"
+export OWNAGENT_WORKER_API_KEY="$(openssl rand -hex 32)"
 
 mvn spring-boot:run
 ~~~
