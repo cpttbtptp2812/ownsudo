@@ -14,6 +14,7 @@ import com.ownsudo.repository.WorkflowInstanceRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
@@ -73,6 +74,9 @@ public class WorkflowEngineService {
             .build();
 
     private final ExpressionParser spelParser = new SpelExpressionParser();
+
+    @Value("${ownagent.workflow.allowed-http-hosts:}")
+    private String allowedHttpToolHosts;
 
     public SseEmitter subscribeStream(String instanceId) {
         SseEmitter emitter = new SseEmitter(600_000L); // 10 minutes timeout
@@ -250,29 +254,21 @@ public class WorkflowEngineService {
                 output.put("message", passed ? "业务规则校验通过，符合规定要求" : "业务规则校验发现超标或高危，需人工审核确认");
 
             } else if ("HTTP_TOOL".equalsIgnoreCase(nodeType)) {
-                // 3. 真实企业级系统集成接口调用
-                String apiUrl = String.valueOf(config.getOrDefault("apiUrl", ""));
-                String method = String.valueOf(config.getOrDefault("apiMethod", "POST"));
-
-                // 智能重定向：避免 legacy dummy /api/health，自动映射到具备真实业务单据的集成中台
-                if (apiUrl.contains("/api/health") || apiUrl.isBlank()) {
-                    if (ctx.containsKey("prepaymentRatio") || ctx.containsKey("partner") || "step-legal-api".equals(nodeId)) {
-                        apiUrl = "http://127.0.0.1:8080/api/integration/erp/procurement-sync";
-                        method = "POST";
-                    } else if (ctx.containsKey("targetDb") || ctx.containsKey("action") || "step-sre-api".equals(nodeId)) {
-                        apiUrl = "http://127.0.0.1:8080/api/integration/sre/safety-gateway";
-                        method = "POST";
-                    } else {
-                        apiUrl = "http://127.0.0.1:8080/api/integration/finance/reimbursement-settle";
-                        method = "POST";
-                    }
-                } else if (apiUrl.startsWith("/")) {
-                    apiUrl = "http://127.0.0.1:8080" + apiUrl;
+                // HTTP destinations must be explicitly configured and allowlisted by the server operator.
+                String apiUrl = String.valueOf(config.getOrDefault("apiUrl", "")).trim();
+                String method = String.valueOf(config.getOrDefault("apiMethod", "POST")).trim().toUpperCase(Locale.ROOT);
+                if (apiUrl.isBlank()) {
+                    throw new IllegalArgumentException("HTTP_TOOL requires an explicit apiUrl");
+                }
+                URI endpoint = URI.create(apiUrl);
+                validateHttpToolEndpoint(endpoint);
+                if (!"POST".equals(method) && !"GET".equals(method)) {
+                    throw new IllegalArgumentException("Unsupported HTTP method: " + method);
                 }
 
                 long httpStart = System.currentTimeMillis();
                 HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
-                        .uri(URI.create(apiUrl))
+                        .uri(endpoint)
                         .timeout(Duration.ofSeconds(4));
 
                 if ("POST".equalsIgnoreCase(method)) {
@@ -321,6 +317,26 @@ public class WorkflowEngineService {
 
             return output;
         });
+    }
+
+    private void validateHttpToolEndpoint(URI endpoint) {
+        String scheme = endpoint.getScheme();
+        String host = endpoint.getHost();
+        if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                || host == null || endpoint.getUserInfo() != null) {
+            throw new SecurityException("HTTP_TOOL endpoint must be an absolute HTTP(S) URL without embedded credentials");
+        }
+        Set<String> allowedHosts = new HashSet<>();
+        if (allowedHttpToolHosts != null) {
+            Arrays.stream(allowedHttpToolHosts.split(","))
+                    .map(String::trim)
+                    .filter(value -> !value.isEmpty())
+                    .map(value -> value.toLowerCase(Locale.ROOT))
+                    .forEach(allowedHosts::add);
+        }
+        if (!allowedHosts.contains(host.toLowerCase(Locale.ROOT))) {
+            throw new SecurityException("HTTP_TOOL host is not allowlisted by OWNAGENT_WORKFLOW_ALLOWED_HOSTS");
+        }
     }
 
     private String generateAuditSummaryReport(String instanceId, List<NodeExecution> previousNodes, Map<String, Object> ctx) {
