@@ -1454,27 +1454,44 @@ public class AgentPlatformController {
     }
 
     @GetMapping("/settings/config")
-    public Map<String, String> getSettingsConfig() {
-        Map<String, String> map = new LinkedHashMap<>();
-        map.put("LLM_API_KEY", llmClientService.getConfig("LLM_API_KEY", ""));
-        map.put("LLM_BASE_URL", llmClientService.getConfig("LLM_BASE_URL", "https://api.deepseek.com/v1"));
-        map.put("LLM_MODEL", llmClientService.getConfig("LLM_MODEL", "deepseek-chat"));
-        map.put("LLM_NETWORK_MODE", llmClientService.getConfig("LLM_NETWORK_MODE", "LOCAL"));
-        map.put("LLM_REMOTE_IP", llmClientService.getConfig("LLM_REMOTE_IP", "192.168.1.100"));
-        map.put("EMBEDDING_MODEL", llmClientService.getConfig("EMBEDDING_MODEL", "nomic-embed-text"));
+    public Map<String, Object> getSettingsConfig() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        String llmKey = llmClientService.getConfig("LLM_API_KEY",
+                llmClientService.getConfig("DEEPSEEK_API_KEY", ""));
+        String embeddingKey = llmClientService.getConfig("EMBEDDING_API_KEY", "");
+        // Never return credential values to the browser, even to an authenticated admin.
+        map.put("LLM_API_KEY", "");
+        map.put("LLM_API_KEY_CONFIGURED", !llmKey.isBlank());
+        map.put("LLM_BASE_URL", llmClientService.getConfig("LLM_BASE_URL", ""));
+        map.put("LLM_MODEL", llmClientService.getConfig("LLM_MODEL", ""));
+        map.put("LLM_NETWORK_MODE", llmClientService.getConfig("LLM_NETWORK_MODE", ""));
+        map.put("LLM_REMOTE_IP", llmClientService.getConfig("LLM_REMOTE_IP", ""));
+        map.put("EMBEDDING_MODEL", llmClientService.getConfig("EMBEDDING_MODEL", ""));
         map.put("EMBEDDING_BASE_URL", llmClientService.getConfig("EMBEDDING_BASE_URL", ""));
-        map.put("EMBEDDING_API_KEY", llmClientService.getConfig("EMBEDDING_API_KEY", ""));
-        map.put("DRAWER_WIDTH", llmClientService.getConfig("DRAWER_WIDTH", "540"));
+        map.put("EMBEDDING_API_KEY", "");
+        map.put("EMBEDDING_API_KEY_CONFIGURED", !embeddingKey.isBlank());
+        map.put("DRAWER_WIDTH", llmClientService.getConfig("DRAWER_WIDTH", ""));
         return map;
     }
 
     @PostMapping("/settings/config")
     public ResponseEntity<Map<String, Object>> saveSettingsConfig(@RequestBody Map<String, String> body) {
-        body.forEach((k, v) -> {
-            if (v != null && !v.trim().isEmpty() && !v.startsWith("sk-***")) {
-                llmClientService.setConfig(k, v.trim());
+        Set<String> allowedKeys = Set.of(
+                "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_NETWORK_MODE", "LLM_REMOTE_IP",
+                "EMBEDDING_MODEL", "EMBEDDING_BASE_URL", "EMBEDDING_API_KEY", "DRAWER_WIDTH");
+        if (body == null || !allowedKeys.containsAll(body.keySet())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "ok", false, "msg", "配置包含不允许修改的字段"));
+        }
+        for (Map.Entry<String, String> entry : body.entrySet()) {
+            String value = entry.getValue();
+            if (value == null || value.isBlank() || value.startsWith("sk-***")) continue;
+            if (value.length() > 4096) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "ok", false, "msg", "配置字段长度超过限制: " + entry.getKey()));
             }
-        });
+            llmClientService.setConfig(entry.getKey(), value.trim());
+        }
         return ResponseEntity.ok(Map.of("ok", true, "msg", "配置已成功持久化至后端"));
     }
 
