@@ -26,6 +26,8 @@ ownagent:
     capture-content: ${OWNAGENT_TRACE_CAPTURE_CONTENT:false}
   workflow:
     allowed-http-hosts: ${OWNAGENT_WORKFLOW_ALLOWED_HOSTS:}
+  llm:
+    allowed-hosts: ${OWNAGENT_LLM_ALLOWED_HOSTS:}
   runtime:
     lease-seconds: ${OWNAGENT_ACTION_LEASE_SECONDS:300}
     heartbeat-interval-ms: ${OWNAGENT_ACTION_HEARTBEAT_INTERVAL_MS:10000}
