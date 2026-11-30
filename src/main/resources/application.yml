@@ -32,6 +32,7 @@ ownagent:
 
 app:
   security:
+    admin-api-key: ${OWNAGENT_ADMIN_API_KEY:}
     approver-api-key: ${OWNAGENT_APPROVER_API_KEY:}
     approver-id: ${OWNAGENT_APPROVER_ID:}
     tool-admin-api-key: ${OWNAGENT_TOOL_ADMIN_API_KEY:}
