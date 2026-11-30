@@ -341,6 +341,7 @@ public class LlmClientService {
         if (!configuredBaseUrl.contains("localhost") && !configuredBaseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
             throw new IllegalStateException("未配置模型 API Key");
         }
+        validateProviderBaseUrl(configuredBaseUrl);
 
         boolean isDashScope = configuredBaseUrl.contains("dashscope.aliyuncs.com");
         String model;
@@ -411,6 +412,7 @@ public class LlmClientService {
         if (!configuredBaseUrl.contains("localhost") && !configuredBaseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
             throw new IllegalStateException("Judge provider API key is not configured");
         }
+        validateProviderBaseUrl(configuredBaseUrl);
         String baseUrl = configuredBaseUrl.endsWith("/") ? configuredBaseUrl : configuredBaseUrl + "/";
         String endpoint = baseUrl + "chat/completions";
         String system = "You are an objective AI Agent evaluator. Evaluate only the supplied task, answer and execution evidence. "
