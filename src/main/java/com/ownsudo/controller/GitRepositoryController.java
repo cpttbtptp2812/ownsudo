@@ -72,10 +72,12 @@ public class GitRepositoryController {
     }
 
     @PostMapping("/user-repos")
-    public ResponseEntity<List<GitService.RemoteRepoItem>> listUserRepos(@RequestBody Map<String, Object> req) {
+    public ResponseEntity<?> listUserRepos(@RequestBody Map<String, Object> req) {
         String accessToken = (String) req.get("accessToken");
         String gitHost = (String) req.getOrDefault("gitHost", "github");
-        return ResponseEntity.ok(gitService.listUserRepositories(accessToken, gitHost));
+        GitService.RemoteRepoListResult result = gitService.listUserRepositories(accessToken, gitHost);
+        if (!result.ok) return ResponseEntity.status(502).body(result);
+        return ResponseEntity.ok(result);
     }
 
     @PostMapping("/verify-token")
