@@ -29,15 +29,23 @@ public class GitRepositoryController {
     }
 
     @PostMapping("/repositories")
-    public ResponseEntity<GitRepositoryEntity> saveRepository(@RequestBody GitRepositoryEntity entity) {
-        GitRepositoryEntity saved = gitService.save(entity);
-        return ResponseEntity.ok(saved);
+    public ResponseEntity<?> saveRepository(@RequestBody GitRepositoryEntity entity) {
+        try {
+            GitRepositoryEntity saved = gitService.save(entity);
+            return ResponseEntity.ok(saved);
+        } catch (IllegalArgumentException | SecurityException invalid) {
+            return ResponseEntity.badRequest().body(Map.of("ok", false, "error", invalid.getMessage()));
+        }
     }
 
     @DeleteMapping("/repositories/{id}")
     public ResponseEntity<Map<String, Object>> deleteRepository(@PathVariable String id) {
-        gitService.delete(id);
-        return ResponseEntity.ok(Map.of("ok", true, "deletedId", id));
+        try {
+            gitService.delete(id);
+            return ResponseEntity.ok(Map.of("ok", true, "deletedId", id));
+        } catch (IllegalArgumentException missing) {
+            return ResponseEntity.notFound().build();
+        }
     }
 
     @PostMapping("/test-connection")
