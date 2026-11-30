@@ -20,6 +20,11 @@ ownagent:
     allowed-hosts: ${OWNAGENT_LLM_ALLOWED_HOSTS:}
   integration:
     allowed-hosts: ${OWNAGENT_INTEGRATION_ALLOWED_HOSTS:}
+  git:
+    allowed-hosts: ${OWNAGENT_GIT_ALLOWED_HOSTS:github.com,gitlab.com,gitee.com,bitbucket.org}
+    secret-encryption-key: ${OWNAGENT_GIT_SECRET_ENCRYPTION_KEY:}
+    known-hosts-file: ${OWNAGENT_GIT_KNOWN_HOSTS_FILE:}
+    allow-system-ssh-key: ${OWNAGENT_GIT_ALLOW_SYSTEM_SSH_KEY:false}
     fallback-model: ${OWNAGENT_FALLBACK_MODEL:}
 
 app:
