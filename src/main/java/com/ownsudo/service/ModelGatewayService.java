@@ -53,11 +53,7 @@ public class ModelGatewayService {
     private static final int FAILURE_THRESHOLD = 2; // 连续 2 次超时/错误即熔断
     private static final long RECOVERY_TIMEOUT_MS = 30_000; // 30 秒熔断冷却期
 
-    // ── 故障注入演练开关 (用于面试或测试一键演示主通道 3s 超时降级) ──
-    private final AtomicBoolean simulatePrimaryTimeout = new AtomicBoolean(false);
-    private final AtomicBoolean simulatePrimaryRateLimit = new AtomicBoolean(false);
-
-    /**
+/**
      * 故障转移上下文结果
      */
     public static class FailoverContext {
@@ -69,32 +65,9 @@ public class ModelGatewayService {
         public String circuitState = "CLOSED";
     }
 
-    public boolean isSimulatePrimaryTimeout() {
-        return simulatePrimaryTimeout.get();
-    }
-
-    public void setSimulatePrimaryTimeout(boolean simulate) {
-        this.simulatePrimaryTimeout.set(simulate);
-    }
-
-    public boolean isSimulatePrimaryRateLimit() {
-        return simulatePrimaryRateLimit.get();
-    }
-
-    public void setSimulatePrimaryRateLimit(boolean simulate) {
-        this.simulatePrimaryRateLimit.set(simulate);
-    }
-
     public String getCircuitState() {
         checkCircuitRecovery();
         return circuitState;
-    }
-
-    public void resetCircuit() {
-        circuitState = "CLOSED";
-        consecutiveFailures.set(0);
-        simulatePrimaryTimeout.set(false);
-        simulatePrimaryRateLimit.set(false);
     }
 
     private void checkCircuitRecovery() {
@@ -120,13 +93,13 @@ public class ModelGatewayService {
         FailoverContext ctx = new FailoverContext();
         checkCircuitRecovery();
 
-        String configuredBaseUrl = llmClientService.getConfig("LLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
-        String configuredModel = llmClientService.getConfig("LLM_MODEL", "qwen-plus");
+        String configuredBaseUrl = llmClientService.getConfig("LLM_BASE_URL", "");
+        String configuredModel = llmClientService.getConfig("LLM_MODEL", "");
         String apiKey = llmClientService.getConfig("LLM_API_KEY", llmClientService.getConfig("DEEPSEEK_API_KEY", ""));
 
         boolean isLocal = configuredBaseUrl.contains("11434");
-        ctx.primaryChannel = isLocal ? "本地私有化引擎 (Ollama)" : "阿里云通义千问 (" + (customModel != null && !customModel.isBlank() ? customModel : configuredModel) + ")";
-        ctx.fallbackChannel = "本地私有化引擎 (Ollama / 备用模型)";
+        ctx.primaryChannel = configuredBaseUrl.isBlank() ? "未配置" : configuredBaseUrl + (customModel != null && !customModel.isBlank() ? " · " + customModel : configuredModel.isBlank() ? "" : " · " + configuredModel);
+        ctx.fallbackChannel = "Ollama · " + Optional.ofNullable(System.getenv("OWNAGENT_FALLBACK_OLLAMA_MODEL")).filter(value -> !value.isBlank()).orElse("未指定模型");
 
         // 场景 A: 断路器处于 OPEN 状态，直接熔断走备用通道
         if ("OPEN".equals(circuitState)) {
@@ -144,36 +117,6 @@ public class ModelGatewayService {
         }
 
         // 场景 B: 正常 CLOSED 或 HALF_OPEN 状态，尝试主通道
-        // 1. 检查故障模拟演练
-        if (simulatePrimaryTimeout.get()) {
-            long switchStart = System.currentTimeMillis();
-            Thread.sleep(3000); // 模拟耗时 3 秒超时
-            triggerCircuitFailure("模拟故障演练：主通道 3000ms 响应超时熔断");
-            ctx.triggered = true;
-            ctx.reason = "模拟故障演练：主通道响应超时 (>=3000ms) 触发网关熔断";
-            ctx.switchLatencyMs = Math.max(15, System.currentTimeMillis() - switchStart);
-            ctx.circuitState = circuitState;
-
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 响应延迟，已自动为您平滑切换至备用私有通道 (" + ctx.fallbackChannel + ")，保障问答业务零中断。\n\n");
-
-            executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
-            return ctx;
-        }
-
-        if (simulatePrimaryRateLimit.get()) {
-            long switchStart = System.currentTimeMillis();
-            triggerCircuitFailure("模拟故障演练：上游网关抛出 HTTP 429 Too Many Requests");
-            ctx.triggered = true;
-            ctx.reason = "模拟故障演练：上游供应商返回 HTTP 429 限流，触发断路器";
-            ctx.switchLatencyMs = Math.max(12, System.currentTimeMillis() - switchStart);
-            ctx.circuitState = circuitState;
-
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 遭遇服务限流，已自动为您平滑切换至备用私有通道 (" + ctx.fallbackChannel + ")，保障问答业务零中断。\n\n");
-
-            executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
-            return ctx;
-        }
-
         // 2. 真实主通道执行并具备 3500ms 超时前置熔断与异常捕获
         long startCall = System.currentTimeMillis();
         try {
@@ -226,7 +169,7 @@ public class ModelGatewayService {
             ctx.circuitState = circuitState;
             ctx.switchLatencyMs = Math.max(15, System.currentTimeMillis() - switchStart);
 
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 异常已自动切换至备用通道 (" + ctx.fallbackChannel + ")，保障问答业务零中断。\n\n");
+            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 异常已自动切换至备用通道 (" + ctx.fallbackChannel + ")，备用调用结果以实际响应为准。\n\n");
 
             // 无缝由备用通道接管
             executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
@@ -244,14 +187,14 @@ public class ModelGatewayService {
     private void triggerCircuitFailure(String reason) {
         lastFailureTime.set(System.currentTimeMillis());
         int fails = consecutiveFailures.incrementAndGet();
-        if (fails >= FAILURE_THRESHOLD || simulatePrimaryTimeout.get() || simulatePrimaryRateLimit.get()) {
+        if (fails >= FAILURE_THRESHOLD) {
             circuitState = "OPEN";
         }
         System.err.println("[ModelGatewayService] 触发熔断断路器: " + reason + ", 状态: " + circuitState + ", 连续失败: " + fails);
     }
 
     /**
-     * 备用通道流式执行：优先尝试本地 Ollama (11434)，若本地也未开启则使用确定性高仿真离线引擎
+     * 备用通道流式执行：优先尝试本地 Ollama (11434)，若备用端点不可用则返回明确的服务未就绪诊断
      */
     private void executeFallbackStream(
             List<Map<String, Object>> messages,
@@ -262,9 +205,11 @@ public class ModelGatewayService {
     ) {
         try {
             // 尝试本地 Ollama 11434
-            String ollamaEndpoint = "http://localhost:11434/v1/chat/completions";
+            String fallbackBaseUrl = Optional.ofNullable(System.getenv("OWNAGENT_FALLBACK_OLLAMA_BASE_URL")).filter(value -> !value.isBlank()).orElse("http://localhost:11434/v1");
+            String fallbackModel = Optional.ofNullable(System.getenv("OWNAGENT_FALLBACK_OLLAMA_MODEL")).filter(value -> !value.isBlank()).orElse("deepseek-r1:8b");
+            String ollamaEndpoint = fallbackBaseUrl.replaceAll("/+$", "") + "/chat/completions";
             Map<String, Object> reqBody = new LinkedHashMap<>();
-            reqBody.put("model", "deepseek-r1:8b");
+            reqBody.put("model", fallbackModel);
             reqBody.put("messages", messages);
             reqBody.put("stream", true);
             reqBody.put("temperature", 0.7);
@@ -321,9 +266,7 @@ public class ModelGatewayService {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("circuitState", circuitState);
         map.put("consecutiveFailures", consecutiveFailures.get());
-        map.put("simulateTimeout", simulatePrimaryTimeout.get());
-        map.put("simulateRateLimit", simulatePrimaryRateLimit.get());
-        map.put("primaryChannel", "阿里云通义千问 (Qwen-Plus)");
+map.put("primaryChannel", "阿里云通义千问 (Qwen-Plus)");
         map.put("fallbackChannel", "本地私有化引擎 (Ollama / 备用模型)");
         map.put("timeoutThresholdMs", 3000);
         map.put("recoveryCooldownSec", 30);
