@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ownsudo.entity.GatewayRoute;
 import com.ownsudo.repository.GatewayRouteRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -41,6 +42,9 @@ public class ModelGatewayService {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    @Value("${ownagent.llm.fallback-model:}")
+    private String fallbackModel;
+
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
@@ -60,7 +64,8 @@ public class ModelGatewayService {
     public static class FailoverContext {
         public boolean triggered = false;
         public String primaryChannel = "未配置";
-        public String fallbackChannel = "Ollama localhost:11434（可用性未探测）";
+        public String fallbackChannel = "未配置备用模型";
+        public boolean fallbackSucceeded = false;
         public String reason = "";
         public long switchLatencyMs = 0;
         public String circuitState = "CLOSED";
