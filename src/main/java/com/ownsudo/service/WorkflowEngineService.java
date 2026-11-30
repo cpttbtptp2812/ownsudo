@@ -371,7 +371,7 @@ public class WorkflowEngineService {
         long start = System.currentTimeMillis();
         try {
             Object result = supplier.execute();
-            long physicalLatencyMs = Math.max(1, System.currentTimeMillis() - start);
+            long physicalLatencyMs = System.currentTimeMillis() - start;
             String output = result instanceof String ? (String) result : objectMapper.writeValueAsString(result);
 
             NodeExecution node = new NodeExecution();
