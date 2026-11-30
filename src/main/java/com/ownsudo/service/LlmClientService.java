@@ -116,6 +116,7 @@ public class LlmClientService {
         // 2. 真实 HTTP 轻量嗅探
         long start = System.currentTimeMillis();
         try {
+            validateProviderBaseUrl(baseUrl);
             String testUrl = baseUrl.endsWith("/") ? baseUrl + "models" : baseUrl + "/models";
             if (baseUrl.contains("11434")) {
                 testUrl = "http://localhost:11434/api/tags";
@@ -209,7 +210,13 @@ public class LlmClientService {
         }
         double temperature = customTemperature != null ? customTemperature : 0.7;
 
-        // 如果是云端闭源模型且没有配置有效 API Key，自动启用服务诊断提示
+        if (configuredBaseUrl.isBlank() || model.isBlank()) {
+            streamDiagnosticFallback(messages, onDelta, onReasoning, onUsage, isClientConnected);
+            return;
+        }
+        validateProviderBaseUrl(configuredBaseUrl);
+
+        // 云端模型缺少凭证时明确提示，不伪造模型回复
         if (!isLocalOllama && (apiKey == null || apiKey.trim().isEmpty() || apiKey.startsWith("sk-***"))) {
             streamDiagnosticFallback(messages, onDelta, onReasoning, onUsage, isClientConnected);
             return;
@@ -456,6 +463,7 @@ public class LlmClientService {
         if (targetBaseUrl.isBlank() || embedModel.isBlank()) {
             return null;
         }
+        validateProviderBaseUrl(targetBaseUrl);
 
         String apiKey = getConfig("EMBEDDING_API_KEY", "").trim();
         if (apiKey.isEmpty()) {
@@ -531,6 +539,7 @@ public class LlmClientService {
 
         long start = System.currentTimeMillis();
         try {
+            validateProviderBaseUrl(baseUrl);
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))
                     .header("Content-Type", "application/json")
@@ -586,6 +595,7 @@ public class LlmClientService {
         String endpoint = baseUrl + "models";
 
         try {
+            validateProviderBaseUrl(baseUrl);
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint))
                     .header("Content-Type", "application/json")
