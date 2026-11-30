@@ -23,8 +23,11 @@ import java.security.MessageDigest;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class WorkerApiKeyFilter extends OncePerRequestFilter {
 
-    @Value("${app.security.worker-api-key:}")
-    private String configuredWorkerApiKey;
+    private final String configuredWorkerApiKey;
+
+    public WorkerApiKeyFilter(@Value("${app.security.worker-api-key:}") String configuredWorkerApiKey) {
+        this.configuredWorkerApiKey = configuredWorkerApiKey;
+    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
