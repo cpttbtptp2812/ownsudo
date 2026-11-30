@@ -183,12 +183,13 @@ public class WorkflowController {
                 }
             }
         } catch (Exception e) {
-            // fallback
-            nodeIds = List.of("node-ingest-spec", "node-risk-analysis", "node-2pc-gate", "node-mcp-sql-exec", "node-audit-ledger");
-            deps.put("node-risk-analysis", List.of("node-ingest-spec"));
-            deps.put("node-2pc-gate", List.of("node-risk-analysis"));
-            deps.put("node-mcp-sql-exec", List.of("node-2pc-gate"));
-            deps.put("node-audit-ledger", List.of("node-mcp-sql-exec"));
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Map.of("code", "INVALID_WORKFLOW_TOPOLOGY",
+                            "message", "工作流拓扑 JSON 无法解析，未使用示例节点替代真实配置")));
+        }
+        if (nodeIds.isEmpty() || nodeIds.stream().anyMatch(id -> id == null || id.isBlank())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Map.of("code", "EMPTY_WORKFLOW_TOPOLOGY", "message", "工作流必须至少包含一个有效节点")));
         }
 
         TarjanSccService.TarjanReport report = tarjanSccService.analyzeGraph(nodeIds, deps);
@@ -200,8 +201,17 @@ public class WorkflowController {
      */
     @PostMapping("/rag/hybrid-search")
     public ResponseEntity<?> hybridSearch(@RequestBody(required = false) Map<String, Object> req) {
-        String query = req != null && req.containsKey("query") ? String.valueOf(req.get("query")) : "跨行资金清算 备付金 零信任";
-        int limit = req != null && req.containsKey("limit") ? ((Number) req.get("limit")).intValue() : 5;
+        String query = req == null ? "" : String.valueOf(req.getOrDefault("query", "")).trim();
+        if (query.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Map.of("code", "QUERY_REQUIRED", "message", "请提供非空检索问题")));
+        }
+        int limit = req != null && req.get("limit") instanceof Number
+                ? ((Number) req.get("limit")).intValue() : 5;
+        if (limit < 1 || limit > 50) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Map.of("code", "INVALID_LIMIT", "message", "limit 必须介于 1 到 50 之间")));
+        }
         List<HybridRagService.RagChunk> results = hybridRagService.hybridSearch(query, limit);
         return ResponseEntity.ok(Map.of("query", query, "results", results, "totalRetrieved", results.size()));
     }
