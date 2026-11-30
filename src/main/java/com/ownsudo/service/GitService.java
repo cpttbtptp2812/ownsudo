@@ -389,13 +389,11 @@ public class GitService {
             }
 
             if (branchSet.isEmpty()) {
-                if (result.defaultBranch != null) {
-                    branchSet.add(result.defaultBranch);
-                } else {
-                    branchSet.add("main");
-                    result.defaultBranch = "main";
-                }
-            } else if (result.defaultBranch == null) {
+                result.ok = false;
+                result.error = "Remote repository returned no branch references";
+                return result;
+            }
+            if (result.defaultBranch == null) {
                 result.defaultBranch = branchSet.iterator().next();
             }
 
@@ -540,12 +538,9 @@ public class GitService {
             try {
                 inspectCommitMetadata(effectiveUrl, targetBranch, env, result);
             } catch (Exception ex) {
-                log.warn("?? Git ?????? (??? ls-remote ????): {}", ex.getMessage());
-                if (result.commitAuthor == null) result.commitAuthor = "Git Committer";
-                if (result.commitMessage == null) result.commitMessage = "\u6700\u65b0\u63d0\u4ea4 (SHA: " + result.commitSha + ")";
-                if (result.commitTime == null) result.commitTime = "\u521a\u521a\u63a2\u6d4b";
-                result.healthStatus = "healthy";
-                result.healthMessage = "\u8fde\u901a\u6b63\u5e38\uff0c\u8f8c\u7a0b\u5206\u652f\u54c8\u5e0c\u6821\u9a8c\u901a\u8fc7";
+                log.warn("Unable to read commit metadata after remote ref lookup: {}", ex.getClass().getSimpleName());
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote branch is reachable, but commit metadata could not be read";
             }
 
             return result;
