@@ -60,8 +60,8 @@ public class ModelGatewayService {
      */
     public static class FailoverContext {
         public boolean triggered = false;
-        public String primaryChannel = "阿里云通义千问 (Qwen-Plus)";
-        public String fallbackChannel = "本地私有化引擎 (Ollama deepseek-r1:8b)";
+        public String primaryChannel = "未配置";
+        public String fallbackChannel = "Ollama localhost:11434（可用性未探测）";
         public String reason = "";
         public long switchLatencyMs = 0;
         public String circuitState = "CLOSED";
@@ -109,8 +109,11 @@ public class ModelGatewayService {
         String apiKey = llmClientService.getConfig("LLM_API_KEY", llmClientService.getConfig("DEEPSEEK_API_KEY", ""));
 
         boolean isLocal = configuredBaseUrl.contains("11434");
-        ctx.primaryChannel = isLocal ? "本地私有化引擎 (Ollama)" : "阿里云通义千问 (" + (customModel != null && !customModel.isBlank() ? customModel : configuredModel) + ")";
-        ctx.fallbackChannel = "本地私有化引擎 (Ollama / 备用模型)";
+        String selectedModel = customModel != null && !customModel.isBlank() ? customModel : configuredModel;
+        ctx.primaryChannel = configuredBaseUrl.isBlank()
+                ? "主模型未配置"
+                : selectedModel + " (" + configuredBaseUrl + ")";
+        ctx.fallbackChannel = "Ollama localhost:11434（仅当后端主机已部署；可用性未探测）";
 
         // 场景 A: 断路器处于 OPEN 状态，直接熔断走备用通道
         if ("OPEN".equals(circuitState)) {
@@ -228,7 +231,7 @@ public class ModelGatewayService {
     private void triggerCircuitFailure(String reason) {
         lastFailureTime.set(System.currentTimeMillis());
         int fails = consecutiveFailures.incrementAndGet();
-        if (fails >= FAILURE_THRESHOLD || simulatePrimaryTimeout.get() || simulatePrimaryRateLimit.get()) {
+        if (fails >= FAILURE_THRESHOLD) {
             circuitState = "OPEN";
         }
         System.err.println("[ModelGatewayService] 触发熔断断路器: " + reason + ", 状态: " + circuitState + ", 连续失败: " + fails);
