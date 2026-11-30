@@ -47,6 +47,8 @@ def test_worker_protocol_methods_use_lease_token() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
+        if "/api/v1/worker/" in request.url.path:
+            assert request.headers["X-OwnAgent-Worker-Key"] == "worker-key"
         if request.url.path.endswith("/claim"):
             assert json.loads(request.content)["toolNames"] == ["demo.local"]
             return httpx.Response(200, json={
@@ -59,6 +61,7 @@ def test_worker_protocol_methods_use_lease_token() -> None:
 
     with OwnAgentClient(
         "http://localhost:8080", "agent-key",
+        worker_api_key="worker-key",
         transport=httpx.MockTransport(handler),
     ) as client:
         claim = client.claim_worker_action(["demo.local"])
@@ -80,11 +83,18 @@ def test_worker_protocol_methods_use_lease_token() -> None:
 def test_worker_claim_returns_none_when_idle_and_validates_tool_list() -> None:
     with OwnAgentClient(
         "http://localhost:8080", "agent-key",
+        worker_api_key="worker-key",
         transport=httpx.MockTransport(lambda _: httpx.Response(204)),
     ) as client:
         assert client.claim_worker_action(["demo.local"]) is None
         with pytest.raises(ValueError):
             client.claim_worker_action([])
+
+
+def test_worker_operations_require_separate_worker_key() -> None:
+    with OwnAgentClient("http://localhost:8080", "agent-key") as client:
+        with pytest.raises(ValueError, match="worker_api_key"):
+            client.claim_worker_action(["demo.local"])
 
 
 def test_client_rejects_unsafe_action_id() -> None:
