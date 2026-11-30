@@ -412,34 +412,20 @@ public class GitService {
         File tempKeyFile = null;
 
         try {
+            validateRepoUrl(repoUrl, authType);
             String effectiveUrl = repoUrl;
             Map<String, String> env = new HashMap<>();
-
-            boolean isSsh = repoUrl.startsWith("git@") || repoUrl.startsWith("ssh://") || "ssh".equalsIgnoreCase(authType);
+            boolean isSsh = "ssh".equalsIgnoreCase(authType);
             boolean isToken = "token".equalsIgnoreCase(authType) && accessToken != null && !accessToken.isBlank();
-
             if (isSsh) {
-                String keyPath = DEFAULT_SSH_KEY_PATH;
-                if (sshKey != null && !sshKey.isBlank() && !sshKey.trim().equalsIgnoreCase("SYSTEM")) {
-                    tempKeyFile = File.createTempFile("git_ssh_", ".key");
-                    Files.writeString(tempKeyFile.toPath(), sshKey.trim(), StandardCharsets.UTF_8);
-                    keyPath = tempKeyFile.getAbsolutePath();
-                }
-                env.put("GIT_SSH_COMMAND", "ssh -i \"" + keyPath.replace("\\", "/") + "\" -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes");
+                tempKeyFile = configureSsh(sshKey, env);
             } else if (isToken) {
-                if (effectiveUrl.startsWith("https://")) {
-                    String cleanToken = accessToken.trim();
-                    effectiveUrl = "https://oauth2:" + cleanToken + "@" + effectiveUrl.substring(8);
-                }
+                configureTokenAuth(accessToken, env);
             }
 
             // 1. ???? HEAD ??
             List<String> headCmd = new ArrayList<>();
             headCmd.add("git");
-            if (isToken && !effectiveUrl.contains("@")) {
-                headCmd.add("-c");
-                headCmd.add("http.extraheader=AUTHORIZATION: bearer " + accessToken.trim());
-            }
             headCmd.add("ls-remote");
             headCmd.add("--symref");
             headCmd.add(effectiveUrl);
@@ -463,10 +449,6 @@ public class GitService {
             // 2. ?????? (refs/heads)
             List<String> headsCmd = new ArrayList<>();
             headsCmd.add("git");
-            if (isToken && !effectiveUrl.contains("@")) {
-                headsCmd.add("-c");
-                headsCmd.add("http.extraheader=AUTHORIZATION: bearer " + accessToken.trim());
-            }
             headsCmd.add("ls-remote");
             headsCmd.add("--heads");
             headsCmd.add(effectiveUrl);
@@ -552,34 +534,20 @@ public class GitService {
         File tempKeyFile = null;
 
         try {
+            validateRepoUrl(repoUrl, authType);
             String effectiveUrl = repoUrl;
             Map<String, String> env = new HashMap<>();
-
-            boolean isSsh = repoUrl.startsWith("git@") || repoUrl.startsWith("ssh://") || "ssh".equalsIgnoreCase(authType);
+            boolean isSsh = "ssh".equalsIgnoreCase(authType);
             boolean isToken = "token".equalsIgnoreCase(authType) && accessToken != null && !accessToken.isBlank();
-
             if (isSsh) {
-                String keyPath = DEFAULT_SSH_KEY_PATH;
-                if (sshKey != null && !sshKey.isBlank() && !sshKey.trim().equalsIgnoreCase("SYSTEM")) {
-                    tempKeyFile = File.createTempFile("git_ssh_", ".key");
-                    Files.writeString(tempKeyFile.toPath(), sshKey.trim(), StandardCharsets.UTF_8);
-                    keyPath = tempKeyFile.getAbsolutePath();
-                }
-                env.put("GIT_SSH_COMMAND", "ssh -i \"" + keyPath.replace("\\", "/") + "\" -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o BatchMode=yes");
+                tempKeyFile = configureSsh(sshKey, env);
             } else if (isToken) {
-                if (effectiveUrl.startsWith("https://")) {
-                    String cleanToken = accessToken.trim();
-                    effectiveUrl = "https://oauth2:" + cleanToken + "@" + effectiveUrl.substring(8);
-                }
+                configureTokenAuth(accessToken, env);
             }
 
             // 2. ???? git ls-remote ????????? SHA
             List<String> lsRemoteCmd = new ArrayList<>();
             lsRemoteCmd.add("git");
-            if (isToken && !effectiveUrl.contains("@")) {
-                lsRemoteCmd.add("-c");
-                lsRemoteCmd.add("http.extraheader=AUTHORIZATION: bearer " + accessToken.trim());
-            }
             lsRemoteCmd.add("ls-remote");
             lsRemoteCmd.add("--heads");
             lsRemoteCmd.add(effectiveUrl);
