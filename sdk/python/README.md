@@ -12,11 +12,12 @@ The preview uses a bootstrap Agent API key; self-service key creation is not par
 export OWNAGENT_BOOTSTRAP_AGENT_ID="ownagent-local-demo"
 export OWNAGENT_BOOTSTRAP_AGENT_API_KEY="oa_live_$(openssl rand -hex 32)"
 export OWNAGENT_TOOL_ADMIN_API_KEY="$(openssl rand -hex 32)"
+export OWNAGENT_WORKER_API_KEY="$(openssl rand -hex 32)"
 ```
 
 The local profile automatically creates the configured Agent if it is missing, so a clean local database can run the example without first opening an Agent-management screen. This behavior is explicitly disabled in the production profile; production must provision an Agent through its normal administrative process. The backend stores only the SHA-256 hash of the Agent key. Keep the raw keys in your local environment or secret manager and never commit them.
 
-Use the raw bootstrap Agent key as `OWNAGENT_AGENT_API_KEY` in both the Agent and Worker processes. The Tool Admin key is separate and is required only when registering tool metadata.
+Use the raw bootstrap Agent key as `OWNAGENT_AGENT_API_KEY` in both the Agent and Worker processes. The Worker process must additionally receive `OWNAGENT_WORKER_API_KEY`; the backend requires both credentials on every `/api/v1/worker/**` request. The Tool Admin key is separate and is required only when registering tool metadata.
 
 ## Install
 
@@ -125,6 +126,7 @@ Start OwnAgent backend and configure these environment variables:
 - `OWNAGENT_BASE_URL`: backend URL, for example `http://localhost:8080`
 - `OWNAGENT_AGENT_API_KEY`: API key scoped to the Agent whose Actions the Worker will execute
 - `OWNAGENT_TOOL_ADMIN_API_KEY`: separate developer key used only to register tool metadata
+- `OWNAGENT_WORKER_API_KEY`: separate Worker identity key required for claim, heartbeat, completion and failure calls
 
 Create a Worker process:
 
@@ -139,6 +141,7 @@ with OwnAgentClient(
     os.environ["OWNAGENT_BASE_URL"],
     os.environ["OWNAGENT_AGENT_API_KEY"],
     tool_admin_api_key=os.environ["OWNAGENT_TOOL_ADMIN_API_KEY"],
+    worker_api_key=os.environ["OWNAGENT_WORKER_API_KEY"],
 ) as client:
     client.register_tool(
         "demo.local_greeting",
