@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ownsudo.entity.SystemConfigEntity;
 import com.ownsudo.repository.SystemConfigRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.net.ConnectException;
@@ -23,6 +24,9 @@ public class LlmClientService {
     @Autowired
     private SystemConfigRepository configRepository;
 
+    @Value("${ownagent.llm.allowed-hosts:}")
+    private String allowedLlmHosts;
+
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
@@ -37,6 +41,45 @@ public class LlmClientService {
 
     public void setConfig(String key, String value) {
         configRepository.save(new SystemConfigEntity(key, value));
+    }
+
+    private void validateProviderBaseUrl(String rawBaseUrl) {
+        URI uri = URI.create(rawBaseUrl);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        int port = uri.getPort();
+        if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
+                || host == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
+            throw new SecurityException("Model provider URL must be an absolute HTTP(S) URL without credentials, query or fragment");
+        }
+
+        String normalizedHost = host.toLowerCase(Locale.ROOT);
+        String hostPort = normalizedHost + ":" + port;
+        Set<String> allowed = new HashSet<>(Set.of(
+                "api.openai.com", "api.deepseek.com", "dashscope.aliyuncs.com",
+                "api.siliconflow.cn", "openrouter.ai", "api.moonshot.cn",
+                "open.bigmodel.cn", "api.minimax.chat", "ollama.com"));
+        if (allowedLlmHosts != null) {
+            Arrays.stream(allowedLlmHosts.split(","))
+                    .map(String::trim)
+                    .filter(value -> !value.isEmpty())
+                    .map(value -> value.toLowerCase(Locale.ROOT))
+                    .forEach(allowed::add);
+        }
+
+        boolean localOllama = (normalizedHost.equals("localhost")
+                || normalizedHost.equals("127.0.0.1")
+                || normalizedHost.equals("::1")) && port == 11434;
+        boolean explicitAllow = allowed.contains(normalizedHost) || allowed.contains(hostPort);
+        if (!localOllama && !explicitAllow) {
+            throw new SecurityException("Model provider host is not allowlisted by OWNAGENT_LLM_ALLOWED_HOSTS");
+        }
+        if ("http".equalsIgnoreCase(scheme) && !localOllama && !allowed.contains(hostPort)) {
+            throw new SecurityException("Non-local model provider endpoints must use HTTPS");
+        }
+        if (port != -1 && port != 80 && port != 443 && !localOllama && !allowed.contains(hostPort)) {
+            throw new SecurityException("Non-standard model provider ports must be explicitly allowlisted");
+        }
     }
 
     /**
