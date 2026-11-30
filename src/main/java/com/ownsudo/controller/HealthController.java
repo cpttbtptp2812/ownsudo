@@ -2,6 +2,7 @@ package com.ownsudo.controller;
 
 import com.ownsudo.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,28 +42,38 @@ public class HealthController {
     @GetMapping("/health")
     public ResponseEntity<Map<String, Object>> health() {
         Map<String, Object> map = new LinkedHashMap<>();
-        map.put("ok", true);
-        map.put("status", "UP");
+        boolean databaseConnected = false;
+        String dbInfo = "Unavailable";
+
+        try (Connection conn = dataSource.getConnection()) {
+            databaseConnected = conn.isValid(2);
+            if (databaseConnected) {
+                dbInfo = conn.getMetaData().getDatabaseProductName() + " "
+                        + conn.getMetaData().getDatabaseProductVersion();
+            }
+        } catch (Exception e) {
+            dbInfo = "Unavailable: " + e.getClass().getSimpleName();
+        }
+
+        map.put("ok", databaseConnected);
+        map.put("status", databaseConnected ? "UP" : "DEGRADED");
         map.put("service", "ownsudo-engine");
         map.put("runtime", "Java 21 · Spring Boot 3");
-
-        String dbInfo = "Unknown";
-        try (Connection conn = dataSource.getConnection()) {
-            dbInfo = conn.getMetaData().getDatabaseProductName() + " " + conn.getMetaData().getDatabaseProductVersion();
-        } catch (Exception e) {
-            dbInfo = "Error: " + e.getMessage();
-        }
         map.put("db", dbInfo);
-        map.put("databaseConnected", true);
-        map.put("workflowRuns", instanceRepository.count());
-        map.put("skillsCount", skillRepository.count());
-        map.put("mcpToolsCount", toolRepository.count());
-        map.put("ragChunks", knowledgeRepository.count());
-        map.put("merkleBlocks", blockRepository.count());
-        map.put("activeRoutes", gatewayRepository.count());
-        map.put("version", "v2.5-enterprise");
+        map.put("databaseConnected", databaseConnected);
         map.put("timestamp", LocalDateTime.now().toString());
-        return ResponseEntity.ok(map);
+
+        if (databaseConnected) {
+            map.put("workflowRuns", safeCount(instanceRepository::count));
+            map.put("skillsCount", safeCount(skillRepository::count));
+            map.put("mcpToolsCount", safeCount(toolRepository::count));
+            map.put("ragChunks", safeCount(knowledgeRepository::count));
+            map.put("merkleBlocks", safeCount(blockRepository::count));
+            map.put("activeRoutes", safeCount(gatewayRepository::count));
+        }
+
+        return ResponseEntity.status(databaseConnected ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE)
+                .body(map);
     }
 
     /**
@@ -73,5 +84,12 @@ public class HealthController {
     public ResponseEntity<Map<String, Object>> adminSession() {
         return ResponseEntity.ok(Map.of("ok", true, "role", "ADMIN"));
     }
-}
 
+    private long safeCount(java.util.function.Supplier<Long> counter) {
+        try {
+            return counter.get();
+        } catch (Exception ignored) {
+            return -1L;
+        }
+    }
+}
