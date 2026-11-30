@@ -349,7 +349,7 @@ public class GitService {
             if ("gitlab".equalsIgnoreCase(gitHost) || accessToken.startsWith("glpat-")) {
                 apiUrl = "https://gitlab.com/api/v4/projects?membership=true&per_page=100&order_by=updated_at";
             } else if ("gitee".equalsIgnoreCase(gitHost)) {
-                apiUrl = "https://gitee.com/api/v5/user/repos?sort=updated&per_page=100&access_token=" + accessToken.trim();
+                apiUrl = "https://gitee.com/api/v5/user/repos?sort=updated&per_page=100";
             }
 
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
@@ -358,12 +358,12 @@ public class GitService {
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OwnAgentPlatform/2.0")
                     .header("Accept", "application/json");
 
-            if (!apiUrl.contains("access_token=")) {
-                if (apiUrl.contains("gitlab.com")) {
-                    reqBuilder.header("PRIVATE-TOKEN", accessToken.trim());
-                } else {
-                    reqBuilder.header("Authorization", "Bearer " + accessToken.trim());
-                }
+            if (apiUrl.contains("gitlab.com")) {
+                reqBuilder.header("PRIVATE-TOKEN", accessToken.trim());
+            } else if (apiUrl.contains("gitee.com")) {
+                reqBuilder.header("Authorization", "token " + accessToken.trim());
+            } else {
+                reqBuilder.header("Authorization", "Bearer " + accessToken.trim());
             }
 
             HttpResponse<String> resp = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
@@ -915,7 +915,7 @@ public class GitService {
             if ("gitlab".equalsIgnoreCase(gitHost) || accessToken.startsWith("glpat-")) {
                 apiUrl = "https://gitlab.com/api/v4/user";
             } else if ("gitee".equalsIgnoreCase(gitHost)) {
-                apiUrl = "https://gitee.com/api/v5/user?access_token=" + accessToken.trim();
+                apiUrl = "https://gitee.com/api/v5/user";
             }
 
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
@@ -1054,9 +1054,9 @@ public class GitService {
         if (list.isEmpty() && entity.getLastCommitSha() != null) {
             list.add(new GitCommitItem(
                 entity.getLastCommitSha(),
-                entity.getLastCommitAuthor() != null ? entity.getLastCommitAuthor() : "Committer",
-                entity.getLastCommitMessage() != null ? entity.getLastCommitMessage() : "最新提交",
-                entity.getLastCommitTime() != null ? entity.getLastCommitTime() : "刚刚"
+                entity.getLastCommitAuthor(),
+                entity.getLastCommitMessage(),
+                entity.getLastCommitTime()
             ));
         }
         return list;
