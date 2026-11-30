@@ -923,13 +923,7 @@ public class GitService {
 
     private File resolveCacheDir(String effectiveUrl, String branch) {
         String repoHash = md5(effectiveUrl + "#" + branch);
-        File dir1 = new File("./data/git_cache", repoHash);
-        if (dir1.exists()) return dir1;
-        File dir2 = new File("E:\\owner\\builder\\data\\git_cache", repoHash);
-        if (dir2.exists()) return dir2;
-        File dir3 = new File("E:\\owner\\ownsudo\\data\\git_cache", repoHash);
-        if (dir3.exists()) return dir3;
-        return dir1;
+        return new File(CACHE_BASE_DIR, repoHash);
     }
 
     public List<GitCommitItem> getCommitHistory(String repoId, int limit) {
@@ -950,9 +944,9 @@ public class GitService {
             if (entity.getLastCommitSha() != null) {
                 list.add(new GitCommitItem(
                     entity.getLastCommitSha(),
-                    entity.getLastCommitAuthor() != null ? entity.getLastCommitAuthor() : "Committer",
-                    entity.getLastCommitMessage() != null ? entity.getLastCommitMessage() : "最新提交",
-                    entity.getLastCommitTime() != null ? entity.getLastCommitTime() : "刚刚"
+                    entity.getLastCommitAuthor(),
+                    entity.getLastCommitMessage(),
+                    entity.getLastCommitTime()
                 ));
             }
             return list;
@@ -973,7 +967,7 @@ public class GitService {
                     String sha = parts[0].trim();
                     String author = parts[1].trim();
                     String message = parts[2].trim();
-                    String time = parts.length >= 4 ? parts[3].trim() : "";
+                    String time = parts.length >= 4 && !parts[3].isBlank() ? parts[3].trim() : null;
                     list.add(new GitCommitItem(sha, author, message, time));
                 }
             }
