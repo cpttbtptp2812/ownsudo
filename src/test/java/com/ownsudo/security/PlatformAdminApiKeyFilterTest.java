@@ -10,7 +10,7 @@ import static org.mockito.Mockito.*;
 
 class PlatformAdminApiKeyFilterTest {
 
-    private static final String ADMIN_KEY = "ownagent-admin-test-key";
+    private static final String ADMIN_KEY = "a".repeat(64);
 
     @Test
     void rejectsLegacyApiRequestWithoutAdminKey() throws Exception {
