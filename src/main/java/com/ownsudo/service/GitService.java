@@ -637,8 +637,12 @@ public class GitService {
 
     private static class ProcessResult {
         int exitCode;
-        String stdout;
-        String stderr;
+        String stdout = "";
+        String stderr = "";
+    }
+
+    private static String safeStr(String s) {
+        return s == null ? "" : s;
     }
 
     private ProcessResult runProcess(List<String> cmd, Map<String, String> extraEnv, File workDir, int timeoutSeconds) {
@@ -680,6 +684,7 @@ public class GitService {
             if (!finished) {
                 proc.destroyForcibly();
                 res.exitCode = -1;
+                res.stdout = outBuf.toString();
                 res.stderr = "Git \u547d\u4ee4\u6267\u884c\u8d85\u65f6 (" + timeoutSeconds + "s)";
                 return res;
             }
@@ -694,7 +699,8 @@ public class GitService {
 
         } catch (Exception ex) {
             res.exitCode = -1;
-            res.stderr = ex.getMessage();
+            res.stdout = "";
+            res.stderr = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
             return res;
         }
     }
