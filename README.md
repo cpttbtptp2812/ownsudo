@@ -82,6 +82,14 @@ The runtime includes two deterministic demonstration handlers:
 
 These handlers demonstrate policy-gated execution and persisted outcomes. Each RUNNING Action receives a lease; heartbeats extend active leases. Expired leases are recovered as UNKNOWN. Handler timeout or request interruption also becomes UNKNOWN because an interrupted Java thread cannot prove that an external side effect stopped. Tool Registry metadata does **not** execute arbitrary code. No arbitrary shell, SQL, HTTP, or filesystem execution is enabled.
 
+## Platform admin authentication
+
+All legacy Studio APIs under `/api/**` require the `X-OwnAgent-Admin-Key` header. The only unauthenticated application route is the read-only `GET /api/health` probe. Agent-facing `/api/v1/**` routes continue to require their Agent Bearer API key; tool administration and approvals retain their separate keys.
+
+Set `OWNAGENT_ADMIN_API_KEY` to a high-entropy secret (at least 32 random bytes) before starting the backend. The Studio prompts for this key and keeps it in page memory only; it is not written to localStorage or returned by the backend. If the server key is missing, legacy API requests fail closed with HTTP 503. Never place the admin key in a public source file or frontend build variable.
+
+Workflow `HTTP_TOOL` nodes are disabled unless their destination hostname is explicitly listed in `OWNAGENT_WORKFLOW_ALLOWED_HOSTS` (comma-separated exact hostnames). Do not allowlist hosts that expose cloud metadata, internal control planes, or other sensitive services.
+
 ## Python SDK and Local Worker
 
 The fastest way to verify the core OwnAgent business flow is the model-driven example below. It runs a real OpenAI-compatible model call, turns the model's tool call into an OwnAgent Action, lets a Python Local Worker execute an explicitly registered function, returns the real result to the model, and records the model/Action spans for the Studio.
@@ -94,6 +102,7 @@ The fastest way to verify the core OwnAgent business flow is the model-driven ex
 # Set these before starting Spring Boot.
 export OWNAGENT_BOOTSTRAP_AGENT_ID=ownagent-local-demo
 export OWNAGENT_BOOTSTRAP_AGENT_API_KEY="oa_live_$(openssl rand -hex 32)"
+export OWNAGENT_ADMIN_API_KEY="$(openssl rand -hex 32)"
 export OWNAGENT_TOOL_ADMIN_API_KEY="$(openssl rand -hex 32)"
 
 mvn spring-boot:run
