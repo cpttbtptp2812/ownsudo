@@ -4,6 +4,7 @@ Required environment:
   OWNAGENT_BASE_URL
   OWNAGENT_AGENT_API_KEY
   OWNAGENT_TOOL_ADMIN_API_KEY
+OWNAGENT_WORKER_API_KEY
   OPENAI_API_KEY
   OPENAI_MODEL
 
@@ -343,6 +344,7 @@ def main() -> None:
     base_url = os.environ["OWNAGENT_BASE_URL"]
     agent_key = os.environ["OWNAGENT_AGENT_API_KEY"]
     admin_key = os.environ["OWNAGENT_TOOL_ADMIN_API_KEY"]
+    worker_key = os.environ["OWNAGENT_WORKER_API_KEY"]
     openai_key = os.environ["OPENAI_API_KEY"]
     openai_base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
     run_id = uuid.uuid4().hex
@@ -352,6 +354,7 @@ def main() -> None:
         base_url,
         agent_key,
         tool_admin_api_key=admin_key,
+        worker_api_key=worker_key,
     ) as ownagent:
         ownagent.register_tool(
             TOOL_NAME,
