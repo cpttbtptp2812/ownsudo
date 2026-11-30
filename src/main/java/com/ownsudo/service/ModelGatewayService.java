@@ -210,21 +210,25 @@ public class ModelGatewayService {
     /**
      * 备用通道流式执行：优先尝试本地 Ollama (11434)，若本地也未开启则使用确定性高仿真离线引擎
      */
-    private void executeFallbackStream(
+    private boolean executeFallbackStream(
             List<Map<String, Object>> messages,
             Consumer<String> onDelta,
             Consumer<String> onReasoning,
             BiConsumer<Integer, Integer> onUsage,
             AtomicBoolean isClientConnected
     ) {
+        if (fallbackModel == null || fallbackModel.isBlank()) {
+            llmClientService.streamDiagnosticFallback(messages, onDelta, onReasoning, onUsage, isClientConnected);
+            return false;
+        }
         try {
-            // 尝试本地 Ollama 11434
             String ollamaEndpoint = "http://localhost:11434/v1/chat/completions";
             Map<String, Object> reqBody = new LinkedHashMap<>();
-            reqBody.put("model", "deepseek-r1:8b");
+            reqBody.put("model", fallbackModel.trim());
             reqBody.put("messages", messages);
             reqBody.put("stream", true);
             reqBody.put("temperature", 0.7);
+            reqBody.put("stream_options", Map.of("include_usage", true));
 
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(ollamaEndpoint))
@@ -233,37 +237,44 @@ public class ModelGatewayService {
                     .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(reqBody)))
                     .build();
 
-            HttpResponse<java.util.stream.Stream<String>> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofLines());
-            if (resp.statusCode() == 200) {
-                try (java.util.stream.Stream<String> stream = resp.body()) {
-                    var it = stream.iterator();
-                    while (it.hasNext() && isClientConnected.get()) {
-                        String line = it.next();
-                        if (line.startsWith("data: ")) {
-                            String data = line.substring(6).trim();
-                            if ("[DONE]".equals(data)) break;
-                            try {
-                                var root = objectMapper.readTree(data);
-                                var choices = root.path("choices");
-                                if (choices.isArray() && choices.size() > 0) {
-                                    var delta = choices.get(0).path("delta");
-                                    if (delta.has("content") && !delta.get("content").isNull()) {
-                                        String c = delta.get("content").asText("");
-                                        if (!c.isEmpty()) onDelta.accept(c);
-                                    }
+            HttpResponse<java.util.stream.Stream<String>> response = httpClient.send(req, HttpResponse.BodyHandlers.ofLines());
+            if (response.statusCode() == 200) {
+                try (java.util.stream.Stream<String> stream = response.body()) {
+                    var iterator = stream.iterator();
+                    while (iterator.hasNext() && isClientConnected.get()) {
+                        String line = iterator.next();
+                        if (!line.startsWith("data: ")) continue;
+                        String data = line.substring(6).trim();
+                        if ("[DONE]".equals(data)) break;
+                        try {
+                            var root = objectMapper.readTree(data);
+                            var usage = root.path("usage");
+                            int promptTokens = usage.path("prompt_tokens").asInt(0);
+                            int completionTokens = usage.path("completion_tokens").asInt(0);
+                            if (onUsage != null && (promptTokens > 0 || completionTokens > 0)) {
+                                onUsage.accept(promptTokens, completionTokens);
+                            }
+                            var choices = root.path("choices");
+                            if (choices.isArray() && !choices.isEmpty()) {
+                                var delta = choices.get(0).path("delta");
+                                if (delta.hasNonNull("content")) {
+                                    String content = delta.get("content").asText("");
+                                    if (!content.isEmpty()) onDelta.accept(content);
                                 }
-                            } catch (Exception ignored) {}
+                            }
+                        } catch (Exception ignored) {
+                            // Ignore malformed individual provider frames; the stream remains best-effort.
                         }
                     }
                 }
-                return;
+                return true;
             }
         } catch (Exception ignored) {
-            // 本地 11434 未启动时，进入高仿真兜底引擎
+            // The fallback endpoint is optional; failures are surfaced as diagnostics below.
         }
 
-        // 最终兜底：诚实的服务诊断与配置引导
         llmClientService.streamDiagnosticFallback(messages, onDelta, onReasoning, onUsage, isClientConnected);
+        return false;
     }
 
     public Map<String, Object> getMetrics() {
