@@ -85,11 +85,11 @@ public class HealthController {
         return ResponseEntity.ok(Map.of("ok", true, "role", "ADMIN"));
     }
 
-    private long safeCount(java.util.function.Supplier<Long> counter) {
+    private Long safeCount(java.util.function.Supplier<Long> counter) {
         try {
             return counter.get();
         } catch (Exception ignored) {
-            return -1L;
+            return null;
         }
     }
 }
