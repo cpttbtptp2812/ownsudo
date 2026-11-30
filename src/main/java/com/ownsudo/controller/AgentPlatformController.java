@@ -1663,16 +1663,6 @@ public class AgentPlatformController {
         return ResponseEntity.ok(modelGatewayService.getGatewayStatus());
     }
 
-    @PostMapping("/failover/toggle-timeout")
-    public ResponseEntity<Map<String, Object>> toggleFailoverTimeout(@RequestBody(required = false) Map<String, Object> body) {
-        boolean current = modelGatewayService.isSimulatePrimaryTimeout();
-        boolean nextVal = (body != null && body.containsKey("enabled"))
-                ? Boolean.TRUE.equals(body.get("enabled"))
-                : !current;
-        modelGatewayService.setSimulatePrimaryTimeout(nextVal);
-        return ResponseEntity.ok(modelGatewayService.getGatewayStatus());
-    }
-
     @PostMapping("/failover/reset")
     public ResponseEntity<Map<String, Object>> resetFailover() {
         modelGatewayService.resetCircuit();
