@@ -215,7 +215,7 @@ public class ModelGatewayService {
     }
 
     /**
-     * 备用通道流式执行：优先尝试本地 Ollama (11434)，若本地也未开启则使用确定性高仿真离线引擎
+     * 备用通道流式执行：仅在配置了备用模型时尝试本机 Ollama；不可用时返回诊断提示
      */
     private boolean executeFallbackStream(
             List<Map<String, Object>> messages,
