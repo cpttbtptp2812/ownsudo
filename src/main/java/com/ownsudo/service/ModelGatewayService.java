@@ -174,20 +174,19 @@ public class ModelGatewayService {
             boolean isRateLimit = errDesc.contains("429");
 
             String failureReason = isTimeout
-                    ? "主通道响应超时 (" + failDuration + "ms >= 3000ms)，触发断路器熔断"
-                    : (isRateLimit ? "主通道发生 429 限流，触发断路器降级" : "主通道网络连接异常 (" + errDesc + ")");
+                    ? "主通道请求超时，触发断路器熔断"
+                    : (isRateLimit ? "主通道发生 429 限流，触发断路器降级" : "主通道请求失败 (" + errDesc + ")");
 
             triggerCircuitFailure(failureReason);
 
             ctx.triggered = true;
             ctx.reason = failureReason;
             ctx.circuitState = circuitState;
-            ctx.switchLatencyMs = Math.max(15, System.currentTimeMillis() - switchStart);
+            onReasoning.accept("\n> 🛡️ **[备用通道尝试]** 主通道 (" + ctx.primaryChannel + ") 请求失败，正在尝试备用端点 (" + ctx.fallbackChannel + ")。\n\n");
 
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 异常已自动切换至备用通道 (" + ctx.fallbackChannel + ")，备用端点可用时继续处理；否则返回服务诊断。\n\n");
-
-            // 无缝由备用通道接管
-            executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+            ctx.fallbackSucceeded = executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+            ctx.switchLatencyMs = System.currentTimeMillis() - switchStart;
+            if (!ctx.fallbackSucceeded) ctx.reason = failureReason + "；备用端点未能生成模型回复";
             return ctx;
         }
     }
