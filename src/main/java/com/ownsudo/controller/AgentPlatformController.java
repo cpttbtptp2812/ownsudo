@@ -176,7 +176,6 @@ public class AgentPlatformController {
     @GetMapping("/agents")
     public List<AgentEntity> getAgents() {
         List<AgentEntity> list = agentRepository.findAllByOrderByCreatedAtDesc();
-        int legacyToolCount = toolExecutor.getToolDefinitions().size();
         for (AgentEntity agent : list) {
             if (agent.getSelectedToolsJson() == null || agent.getSelectedToolsJson().isBlank()) {
                 agent.setSelectedToolsJson("[]");
@@ -324,7 +323,7 @@ public class AgentPlatformController {
         String dbModel = null;
         String dbSystemPrompt = null;
         Double dbTemperature = null;
-        AtomicReference<Set<String>> allowedToolNames = new AtomicReference<>(null);
+        AtomicReference<Set<String>> allowedToolNames = new AtomicReference<>(Collections.emptySet());
         Set<String> disabledToolNames = toolRepository.findAll().stream()
                 .filter(tool -> !Boolean.TRUE.equals(tool.getEnabled()))
                 .map(McpTool::getFunctionName).filter(Objects::nonNull)
