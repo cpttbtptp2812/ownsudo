@@ -1,7 +1,7 @@
 package com.ownsudo.entity;
 
 import jakarta.persistence.*;
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.LocalDateTime;
 
 @Entity
@@ -114,11 +114,11 @@ public class GitRepositoryEntity {
     public String getAuthType() { return authType; }
     public void setAuthType(String authType) { this.authType = authType; }
 
-    @JsonIgnore public String getAccessToken() { return accessToken; }
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) public String getAccessToken() { return accessToken; }
     public boolean isAccessTokenConfigured() { return accessToken != null && !accessToken.isBlank(); }
     public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
 
-    @JsonIgnore public String getSshKey() { return sshKey; }
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) public String getSshKey() { return sshKey; }
     public boolean isSshKeyConfigured() { return sshKey != null && !sshKey.isBlank(); }
     public void setSshKey(String sshKey) { this.sshKey = sshKey; }
 
