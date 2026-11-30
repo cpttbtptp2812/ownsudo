@@ -88,7 +88,7 @@ All legacy Studio APIs under `/api/**` require the `X-OwnAgent-Admin-Key` header
 
 Set `OWNAGENT_ADMIN_API_KEY` to a high-entropy secret (at least 32 random bytes) before starting the backend. The Studio prompts for this key and keeps it in page memory only; it is not written to localStorage or returned by the backend. If the server key is missing, legacy API requests fail closed with HTTP 503. Never place the admin key in a public source file or frontend build variable.
 
-Workflow `HTTP_TOOL` nodes are disabled unless their destination hostname is explicitly listed in `OWNAGENT_WORKFLOW_ALLOWED_HOSTS` (comma-separated exact hostnames). Do not allowlist hosts that expose cloud metadata, internal control planes, or other sensitive services.
+Workflow `HTTP_TOOL` nodes are disabled unless their destination hostname is explicitly listed in `OWNAGENT_WORKFLOW_ALLOWED_HOSTS` (comma-separated exact hostnames). Custom model-provider and embedding hosts must be listed in `OWNAGENT_LLM_ALLOWED_HOSTS`; common public providers are allowlisted by default, while custom/private endpoints require explicit configuration. Do not allowlist hosts that expose cloud metadata, internal control planes, or other sensitive services.
 
 ## Python SDK and Local Worker
 
