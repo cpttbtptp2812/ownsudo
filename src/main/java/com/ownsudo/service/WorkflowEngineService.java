@@ -17,7 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
-import org.springframework.expression.spel.support.StandardEvaluationContext;
+import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -802,23 +802,16 @@ public class WorkflowEngineService {
      * Spring SpEL 规则真实求值
      */
     private boolean evaluateSpelRule(String ruleExpr, Map<String, Object> ctx) {
+        if (ruleExpr == null || ruleExpr.isBlank()) {
+            log.warn("Rejecting workflow rule evaluation because the expression is empty");
+            return false;
+        }
         try {
-            StandardEvaluationContext evalContext = new StandardEvaluationContext();
+            // SimpleEvaluationContext blocks type references, constructors and arbitrary method invocation.
+            SimpleEvaluationContext evalContext = SimpleEvaluationContext.forReadOnlyDataBinding().build();
+            ctx.forEach(evalContext::setVariable);
 
-            // 构建安全变量环境，注入合理强类型默认值，防止空变量触发 SpEL 运行时未定义异常
-            Map<String, Object> safeCtx = new HashMap<>(ctx);
-            safeCtx.putIfAbsent("action", "UNKNOWN");
-            safeCtx.putIfAbsent("prepaymentRatio", 0.0);
-            safeCtx.putIfAbsent("amount", 0.0);
-            safeCtx.putIfAbsent("totalAmount", safeCtx.get("amount"));
-            safeCtx.putIfAbsent("hotel_fee", 0.0);
-            safeCtx.putIfAbsent("hotelFee", 0.0);
-            safeCtx.putIfAbsent("targetDb", "default_db");
-            safeCtx.putIfAbsent("partner", "DEFAULT_PARTNER");
-
-            safeCtx.forEach(evalContext::setVariable);
-
-            // 规范化表达式: 将未带 # 前缀的变量名替换为 #varName，但严格忽略单引号内的字符串字面量
+            // Normalize known bare variable names while preserving quoted string literals.
             String normalized = ruleExpr;
             List<String> knownVars = List.of(
                     "prepaymentRatio", "totalAmount", "amount", "action", "targetDb",
@@ -831,21 +824,9 @@ public class WorkflowEngineService {
             Boolean result = spelParser.parseExpression(normalized).getValue(evalContext, Boolean.class);
             return Boolean.TRUE.equals(result);
         } catch (Exception e) {
-            log.warn("SpEL evaluation fallback for expr: " + ruleExpr + ", error: " + e.getMessage());
-            // 业务安全兜底
-            Object action = ctx.get("action");
-            if (action != null && "DROP_TABLE".equalsIgnoreCase(String.valueOf(action))) {
-                return false; // 高危操作必定拦截
-            }
-            Object prepay = ctx.get("prepaymentRatio");
-            if (prepay instanceof Number && ((Number) prepay).doubleValue() > 0.3) {
-                return false; // 超出 30% 预付红线
-            }
-            Object amtObj = ctx.get("amount");
-            if (amtObj instanceof Number && ((Number) amtObj).doubleValue() > 50000.0) {
-                return false;
-            }
-            return true;
+            // Rule errors must fail closed; never turn an invalid expression into an approval.
+            log.warn("Workflow rule evaluation rejected: " + e.getMessage());
+            return false;
         }
     }
 
