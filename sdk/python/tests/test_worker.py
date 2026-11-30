@@ -6,6 +6,8 @@ from ownagent.worker import LocalWorker
 
 
 class FakeClient:
+    worker_api_key_configured = True
+
     def __init__(self, claim: dict[str, Any] | None) -> None:
         self.claim = claim
         self.completed: list[tuple[str, str, dict[str, Any]]] = []
