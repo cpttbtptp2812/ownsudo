@@ -25,6 +25,7 @@ class OwnAgentClient:
         timeout: float = 15.0,
         tool_admin_api_key: str | None = None,
         approver_api_key: str | None = None,
+        worker_api_key: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         if not base_url.strip():
@@ -33,6 +34,7 @@ class OwnAgentClient:
             raise ValueError("api_key must not be empty")
         self._tool_admin_api_key = tool_admin_api_key
         self._approver_api_key = approver_api_key
+        self._worker_api_key = worker_api_key
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
@@ -198,7 +200,9 @@ class OwnAgentClient:
         if not tool_names or len(tool_names) > 100:
             raise ValueError("tool_names must contain between 1 and 100 names")
         result = self._request(
-            "POST", "/api/v1/worker/actions/claim", json={"toolNames": tool_names}
+            "POST", "/api/v1/worker/actions/claim",
+            headers=self._worker_headers(),
+            json={"toolNames": tool_names},
         )
         return result if isinstance(result, dict) else None
 
@@ -206,6 +210,7 @@ class OwnAgentClient:
         self._require_id(action_id)
         return self._request(
             "POST", f"/api/v1/worker/actions/{action_id}/heartbeat",
+            headers=self._worker_headers(),
             json={"leaseToken": lease_token},
         )
 
@@ -215,6 +220,7 @@ class OwnAgentClient:
         self._require_id(action_id)
         return self._request(
             "POST", f"/api/v1/worker/actions/{action_id}/complete",
+            headers=self._worker_headers(),
             json={"leaseToken": lease_token, "output": output},
         )
 
@@ -224,6 +230,7 @@ class OwnAgentClient:
         self._require_id(action_id)
         return self._request(
             "POST", f"/api/v1/worker/actions/{action_id}/fail",
+            headers=self._worker_headers(),
             json={
                 "leaseToken": lease_token,
                 "errorCode": error_code,
@@ -238,12 +245,18 @@ class OwnAgentClient:
         self._require_id(action_id)
         return self._request(
             "POST", f"/api/v1/worker/actions/{action_id}/unknown",
+            headers=self._worker_headers(),
             json={
                 "leaseToken": lease_token,
                 "errorCode": error_code,
                 "errorMessage": error_message,
             },
         )
+
+    def _worker_headers(self) -> dict[str, str]:
+        if not self._worker_api_key:
+            raise ValueError("worker_api_key is required for Local Worker operations")
+        return {"X-OwnAgent-Worker-Key": self._worker_api_key}
 
     @staticmethod
     def _require_id(action_id: str) -> None:
