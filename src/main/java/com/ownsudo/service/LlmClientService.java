@@ -285,6 +285,12 @@ public class LlmClientService {
         String configuredBaseUrl = getConfig("LLM_BASE_URL", "").trim();
         String configuredModel = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
+        if (configuredBaseUrl.isBlank() || configuredModel.isBlank()) {
+            throw new IllegalStateException("模型服务地址或模型名称尚未配置");
+        }
+        if (!configuredBaseUrl.contains("localhost") && !configuredBaseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
+            throw new IllegalStateException("未配置模型 API Key");
+        }
 
         boolean isDashScope = configuredBaseUrl.contains("dashscope.aliyuncs.com");
         String model;
@@ -410,11 +416,14 @@ public class LlmClientService {
 
         String apiKey = getConfig("EMBEDDING_API_KEY", "").trim();
         if (apiKey.isEmpty()) {
-            if (targetBaseUrl.contains("11434")) {
+            if (targetBaseUrl.contains("11434") || targetBaseUrl.contains("localhost") || targetBaseUrl.contains("127.0.0.1")) {
                 apiKey = "ollama";
             } else {
                 apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
             }
+        }
+        if (apiKey.isBlank() && !targetBaseUrl.contains("localhost") && !targetBaseUrl.contains("127.0.0.1")) {
+            return null;
         }
 
         try {
