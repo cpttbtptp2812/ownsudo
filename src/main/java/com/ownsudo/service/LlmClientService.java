@@ -140,7 +140,7 @@ public class LlmClientService {
             java.util.function.BiConsumer<Integer, Integer> onUsage,
             AtomicBoolean isClientConnected
     ) throws Exception {
-        String configuredBaseUrl = getConfig("LLM_BASE_URL", "https://ollama.com/v1");
+        String configuredBaseUrl = getConfig("LLM_BASE_URL", "").trim();
         String configuredModel = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
 
@@ -283,7 +283,7 @@ public class LlmClientService {
             AtomicBoolean isClientConnected
     ) throws Exception {
         String configuredBaseUrl = getConfig("LLM_BASE_URL", "https://ollama.com/v1");
-        String configuredModel = getConfig("LLM_MODEL", "gemma4:31b-cloud");
+        String configuredModel = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
 
         boolean isDashScope = configuredBaseUrl.contains("dashscope.aliyuncs.com");
@@ -394,7 +394,7 @@ public class LlmClientService {
         if (text == null || text.isBlank()) return null;
 
         String configuredEmbedBase = getConfig("EMBEDDING_BASE_URL", "").trim();
-        String llmBase = getConfig("LLM_BASE_URL", "http://localhost:11434/v1").trim();
+        String llmBase = getConfig("LLM_BASE_URL", "").trim().trim();
 
         String targetBaseUrl;
         if (!configuredEmbedBase.isEmpty()) {
@@ -469,9 +469,9 @@ public class LlmClientService {
     }
 
     public Map<String, Object> testLlmConnection(String customBaseUrl, String customApiKey, String customModel) {
-        String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "https://api.deepseek.com/v1");
+        String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "").trim();
         String apiKey = (customApiKey != null && !customApiKey.isBlank()) ? customApiKey.trim() : getConfig("LLM_API_KEY", "");
-        String model = (customModel != null && !customModel.isBlank()) ? customModel.trim() : getConfig("LLM_MODEL", "deepseek-chat");
+        String model = (customModel != null && !customModel.isBlank()) ? customModel.trim() : getConfig("LLM_MODEL", "").trim();
 
         if (!baseUrl.endsWith("/")) baseUrl += "/";
         String endpoint = baseUrl + "chat/completions";
