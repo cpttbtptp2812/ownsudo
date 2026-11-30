@@ -4,6 +4,7 @@ Required environment:
   OWNAGENT_BASE_URL
   OWNAGENT_AGENT_API_KEY
   OWNAGENT_TOOL_ADMIN_API_KEY
+  OWNAGENT_WORKER_API_KEY
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ def main() -> None:
         os.environ["OWNAGENT_BASE_URL"],
         os.environ["OWNAGENT_AGENT_API_KEY"],
         tool_admin_api_key=os.environ["OWNAGENT_TOOL_ADMIN_API_KEY"],
+        worker_api_key=os.environ["OWNAGENT_WORKER_API_KEY"],
     ) as client:
         client.register_tool(
             "demo.local_greeting",
