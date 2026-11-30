@@ -10,4 +10,5 @@ import java.util.List;
 public interface McpToolRepository extends JpaRepository<McpTool, String> {
     List<McpTool> findByEnabledTrue();
     List<McpTool> findByServerNameAndEnabledTrue(String serverName);
+    long deleteByFunctionName(String functionName);
 }
