@@ -188,26 +188,12 @@ public class LlmClientService {
         String configuredModel = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
 
-        boolean isLocalOllama = configuredBaseUrl.contains("11434");
-        boolean isOllamaCloud = configuredBaseUrl.contains("ollama.com");
-        boolean isDashScope = configuredBaseUrl.contains("dashscope.aliyuncs.com");
-
-        // 智能模型对齐：
-        // 1. 如果是阿里云百炼 (DashScope)，若传入 deepseek-chat/coder 或非 qwen 系列，自动智能校正为云端支持的 configuredModel (qwen-plus)
-        String model;
-        if (isDashScope) {
-            if (customModel != null && customModel.toLowerCase().startsWith("qwen-")) {
-                model = customModel;
-            } else {
-                model = configuredModel;
-            }
-        } else if (isOllamaCloud && (customModel == null || customModel.isBlank() || customModel.equals("deepseek-r1:8b") || customModel.equals("deepseek-chat"))) {
-            model = configuredModel;
-        } else if (customModel != null && !customModel.isBlank() && !customModel.equals("deepseek-chat")) {
-            model = customModel;
-        } else {
-            model = configuredModel;
-        }
+        boolean isLocalOllama = configuredBaseUrl.contains("localhost")
+                || configuredBaseUrl.contains("127.0.0.1")
+                || configuredBaseUrl.contains("11434");
+        String model = customModel != null && !customModel.isBlank()
+                ? customModel.trim()
+                : configuredModel;
         double temperature = customTemperature != null ? customTemperature : 0.7;
 
         if (configuredBaseUrl.isBlank() || model.isBlank()) {
@@ -343,13 +329,9 @@ public class LlmClientService {
         }
         validateProviderBaseUrl(configuredBaseUrl);
 
-        boolean isDashScope = configuredBaseUrl.contains("dashscope.aliyuncs.com");
-        String model;
-        if (isDashScope) {
-            model = (customModel != null && customModel.toLowerCase().startsWith("qwen-")) ? customModel : configuredModel;
-        } else {
-            model = (customModel != null && !customModel.isBlank() && !customModel.equals("deepseek-chat")) ? customModel : configuredModel;
-        }
+        String model = customModel != null && !customModel.isBlank()
+                ? customModel.trim()
+                : configuredModel;
         double temperature = customTemperature != null ? customTemperature : 0.7;
 
         String baseUrl = configuredBaseUrl;
@@ -403,7 +385,7 @@ public class LlmClientService {
 
         /** Real semantic evaluation using the configured LLM as a Judge. */
     public JsonNode judgeAgentRun(String task, String answer, String evidence, String rubric) throws Exception {
-        String configuredBaseUrl = getConfig("LLM_BASE_URL", "https://ollama.com/v1");
+        String configuredBaseUrl = getConfig("LLM_BASE_URL", "").trim();
         String configuredModel = getConfig("EVAL_JUDGE_MODEL", getConfig("LLM_MODEL", "")).trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
         if (configuredBaseUrl.isBlank() || configuredModel.isBlank()) {
@@ -586,7 +568,7 @@ public class LlmClientService {
 
 
     public Map<String, Object> fetchRemoteModels(String customBaseUrl, String customApiKey) {
-        String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "https://api.deepseek.com/v1");
+        String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "").trim();
         String apiKey = (customApiKey != null && !customApiKey.isBlank()) ? customApiKey.trim() : getConfig("LLM_API_KEY", "");
         if (baseUrl.isBlank()) return Map.of("ok", false, "msg", "请先配置模型服务地址");
         if (!baseUrl.contains("localhost") && !baseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
