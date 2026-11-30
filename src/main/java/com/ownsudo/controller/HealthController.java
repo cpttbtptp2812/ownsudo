@@ -64,4 +64,14 @@ public class HealthController {
         map.put("timestamp", LocalDateTime.now().toString());
         return ResponseEntity.ok(map);
     }
+
+    /**
+     * Validates the platform admin credential. This route is protected by
+     * PlatformAdminApiKeyFilter and never returns credential material.
+     */
+    @GetMapping("/admin/session")
+    public ResponseEntity<Map<String, Object>> adminSession() {
+        return ResponseEntity.ok(Map.of("ok", true, "role", "ADMIN"));
+    }
 }
+
