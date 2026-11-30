@@ -177,7 +177,6 @@ public class AgentPlatformController {
     public List<AgentEntity> getAgents() {
         List<AgentEntity> list = agentRepository.findAllByOrderByCreatedAtDesc();
         int legacyToolCount = toolExecutor.getToolDefinitions().size();
-        int kbCount = (int) knowledgeRepository.count();
         for (AgentEntity agent : list) {
             if (agent.getSelectedToolsJson() == null || agent.getSelectedToolsJson().isBlank()) {
                 agent.setToolsCount(legacyToolCount);
@@ -190,7 +189,8 @@ public class AgentPlatformController {
                     agent.setToolsCount(0);
                 }
             }
-            if (agent.getKbCount() == null || agent.getKbCount() == 0) agent.setKbCount(kbCount);
+            // No Agent-to-KnowledgeBase relation exists yet; never present the global chunk count as per-Agent data.
+            agent.setKbCount(null);
         }
         return list;
     }
@@ -218,6 +218,8 @@ public class AgentPlatformController {
 
     @PostMapping("/agents")
     public AgentEntity saveAgent(@RequestBody AgentEntity agent) {
+        // A manually supplied number is not a knowledge-base binding.
+        agent.setKbCount(null);
         if (agent.getId() == null || agent.getId().trim().isEmpty()) {
             agent.setId("agent-" + UUID.randomUUID().toString().substring(0, 8));
         }
