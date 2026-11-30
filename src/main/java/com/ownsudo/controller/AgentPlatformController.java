@@ -1498,6 +1498,14 @@ public class AgentPlatformController {
                 return ResponseEntity.badRequest().body(Map.of(
                         "ok", false, "msg", "配置字段长度超过限制: " + entry.getKey()));
             }
+            if ("LLM_BASE_URL".equals(entry.getKey()) || "EMBEDDING_BASE_URL".equals(entry.getKey())) {
+                try {
+                    llmClientService.validateProviderBaseUrl(value.trim());
+                } catch (SecurityException | IllegalArgumentException invalidUrl) {
+                    return ResponseEntity.badRequest().body(Map.of(
+                            "ok", false, "msg", "模型服务地址未通过主机白名单校验: " + invalidUrl.getMessage()));
+                }
+            }
             llmClientService.setConfig(entry.getKey(), value.trim());
         }
         return ResponseEntity.ok(Map.of("ok", true, "msg", "配置已成功持久化至后端"));
