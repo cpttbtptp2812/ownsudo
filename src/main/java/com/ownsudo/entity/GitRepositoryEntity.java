@@ -1,6 +1,7 @@
 package com.ownsudo.entity;
 
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.LocalDateTime;
 
 @Entity
@@ -45,7 +46,7 @@ public class GitRepositoryEntity {
     private Boolean enabled = true;
 
     @Column(length = 32)
-    private String status = "connected"; // "connected", "disconnected", "connecting", "error"
+    private String status = "unverified"; // "connected", "disconnected", "connecting", "error"
 
     @Column(name = "last_commit_sha", length = 64)
     private String lastCommitSha;
@@ -60,10 +61,10 @@ public class GitRepositoryEntity {
     private String lastCommitTime;
 
     @Column(name = "files_count")
-    private Integer filesCount = 0;
+    private Integer filesCount;
 
     @Column(name = "health_status", length = 32)
-    private String healthStatus = "healthy"; // "healthy", "warning", "error"
+    private String healthStatus = "unknown"; // "healthy", "warning", "error"
 
     @Column(name = "health_message", columnDefinition = "TEXT")
     private String healthMessage;
@@ -83,8 +84,8 @@ public class GitRepositoryEntity {
         if (updatedAt == null) updatedAt = LocalDateTime.now();
         if (branch == null || branch.isBlank()) branch = "main";
         if (authType == null || authType.isBlank()) authType = "none";
-        if (status == null) status = "connected";
-        if (healthStatus == null) healthStatus = "healthy";
+        if (status == null) status = "unverified";
+        if (healthStatus == null) healthStatus = "unknown";
         if (enabled == null) enabled = true;
     }
 
@@ -113,10 +114,12 @@ public class GitRepositoryEntity {
     public String getAuthType() { return authType; }
     public void setAuthType(String authType) { this.authType = authType; }
 
-    public String getAccessToken() { return accessToken; }
+    @JsonIgnore public String getAccessToken() { return accessToken; }
+    public boolean isAccessTokenConfigured() { return accessToken != null && !accessToken.isBlank(); }
     public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
 
-    public String getSshKey() { return sshKey; }
+    @JsonIgnore public String getSshKey() { return sshKey; }
+    public boolean isSshKeyConfigured() { return sshKey != null && !sshKey.isBlank(); }
     public void setSshKey(String sshKey) { this.sshKey = sshKey; }
 
     public String getLocalPath() { return localPath; }
