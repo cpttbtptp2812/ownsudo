@@ -84,11 +84,11 @@ These handlers demonstrate policy-gated execution and persisted outcomes. Each R
 
 ## Platform admin authentication
 
-All legacy Studio APIs under `/api/**` require the `X-OwnAgent-Admin-Key` header. The only unauthenticated application route is the read-only `GET /api/health` probe. Agent-facing `/api/v1/**` routes continue to require their Agent Bearer API key; tool administration and approvals retain their separate keys. Local Worker endpoints under `/api/v1/worker/**` additionally require `X-OwnAgent-Worker-Key`, configured with `OWNAGENT_WORKER_API_KEY`, so an Agent key alone cannot claim or complete Worker actions.
+All legacy Studio APIs under `/api/**` require the `X-OwnAgent-Admin-Key` header. The only unauthenticated application route is the read-only `GET /api/health` probe. Agent-facing `/api/v1/**` routes continue to require their Agent Bearer API key; tool administration and approvals retain their separate keys. Local Worker endpoints under `/api/v1/worker/**` additionally require `X-OwnAgent-Worker-Key`, configured with `OWNAGENT_WORKER_API_KEY`, so an Agent key alone cannot claim or complete Worker actions. Webhook and custom MCP test endpoints are HTTPS-only by default and restricted to provider hosts; configure `OWNAGENT_INTEGRATION_ALLOWED_HOSTS` for additional exact hosts (use `host:port` for non-standard ports).
 
 Set `OWNAGENT_ADMIN_API_KEY` to a high-entropy secret (at least 32 random bytes) before starting the backend. The Studio prompts for this key and keeps it in page memory only; it is not written to localStorage or returned by the backend. If the server key is missing, legacy API requests fail closed with HTTP 503. Never place the admin key in a public source file or frontend build variable.
 
-Workflow `HTTP_TOOL` nodes are disabled unless their destination hostname is explicitly listed in `OWNAGENT_WORKFLOW_ALLOWED_HOSTS` (comma-separated exact hostnames). Custom model-provider and embedding hosts must be listed in `OWNAGENT_LLM_ALLOWED_HOSTS`; common public providers are allowlisted by default, while custom/private endpoints require explicit configuration. The optional Ollama fallback is disabled unless `OWNAGENT_FALLBACK_MODEL` names a model installed on the backend host. Do not allowlist hosts that expose cloud metadata, internal control planes, or other sensitive services.
+Workflow `HTTP_TOOL` nodes are disabled unless their destination hostname is explicitly listed in `OWNAGENT_WORKFLOW_ALLOWED_HOSTS` (comma-separated exact hostnames). Custom model-provider and embedding hosts must be listed in `OWNAGENT_LLM_ALLOWED_HOSTS`; common public providers are allowlisted by default, while custom/private endpoints require explicit configuration. The optional Ollama fallback is disabled unless `OWNAGENT_FALLBACK_MODEL` names a model installed on the backend host. Git remotes are restricted to GitHub, GitLab, Gitee and Bitbucket by default; add custom hosts to `OWNAGENT_GIT_ALLOWED_HOSTS`. Git access tokens and SSH private keys are encrypted at rest with `OWNAGENT_GIT_SECRET_ENCRYPTION_KEY` (Base64-encoded 32-byte key); keep this key stable and backed up. Existing plaintext Git credentials are encrypted during startup, and startup fails closed if credentials exist but the key is missing. SSH connections require a trusted `known_hosts` file; configure `OWNAGENT_GIT_KNOWN_HOSTS_FILE` if it is not at `~/.ssh/known_hosts`. Server-default SSH identity use is disabled unless explicitly enabled. Do not allowlist hosts that expose cloud metadata, internal control planes, or other sensitive services.
 
 ## Python SDK and Local Worker
 
@@ -105,6 +105,8 @@ export OWNAGENT_BOOTSTRAP_AGENT_API_KEY="oa_live_$(openssl rand -hex 32)"
 export OWNAGENT_ADMIN_API_KEY="$(openssl rand -hex 32)"
 export OWNAGENT_TOOL_ADMIN_API_KEY="$(openssl rand -hex 32)"
 export OWNAGENT_WORKER_API_KEY="$(openssl rand -hex 32)"
+# Generate once, store securely, and keep the same key across restarts/backups.
+export OWNAGENT_GIT_SECRET_ENCRYPTION_KEY="$(openssl rand -base64 32)"
 
 mvn spring-boot:run
 ~~~
