@@ -87,6 +87,13 @@ public class GitService {
         public RemoteRepoItem() {}
     }
 
+    public static class RemoteRepoListResult {
+        public boolean ok;
+        public List<RemoteRepoItem> repositories = new ArrayList<>();
+        public String error;
+        public int statusCode;
+    }
+
     public List<GitRepositoryEntity> getAll(String workflowId) {
         if (workflowId != null && !workflowId.isBlank()) {
             return repository.findByWorkflowIdOrGlobalOrderByCreatedAtDesc(workflowId);
@@ -355,13 +362,18 @@ public class GitService {
     /**
      * ?? Token ?????????/????????? Git ????
      */
-    public List<RemoteRepoItem> listUserRepositories(String accessToken, String gitHost) {
-        List<RemoteRepoItem> list = new ArrayList<>();
-        if (accessToken == null || accessToken.isBlank()) return list;
+    public RemoteRepoListResult listUserRepositories(String accessToken, String gitHost) {
+        RemoteRepoListResult result = new RemoteRepoListResult();
+        if (accessToken == null || accessToken.isBlank()) {
+            result.ok = false;
+            result.error = "Access token is required";
+            return result;
+        }
 
         try {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(10))
+                    .followRedirects(HttpClient.Redirect.NEVER)
                     .build();
 
             String apiUrl = "https://api.github.com/user/repos?per_page=100&sort=updated";
@@ -374,7 +386,7 @@ public class GitService {
             HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                     .uri(URI.create(apiUrl))
                     .timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OwnAgentPlatform/2.0")
+                    .header("User-Agent", "OwnAgentPlatform/2.0")
                     .header("Accept", "application/json");
 
             if (apiUrl.contains("gitlab.com")) {
@@ -385,538 +397,42 @@ public class GitService {
                 reqBuilder.header("Authorization", "Bearer " + accessToken.trim());
             }
 
-            HttpResponse<String> resp = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200) {
-                JsonNode root = objectMapper.readTree(resp.body());
-                if (root.isArray()) {
-                    for (JsonNode node : root) {
-                        RemoteRepoItem item = new RemoteRepoItem();
-                        item.name = node.path("name").asText();
-                        item.fullName = node.path("full_name").asText(node.path("path_with_namespace").asText(item.name));
-                        item.description = node.path("description").asText("");
-                        item.cloneUrl = node.path("clone_url").asText(node.path("http_url_to_repo").asText(""));
-                        item.sshUrl = node.path("ssh_url").asText(node.path("ssh_url_to_repo").asText(""));
-                        item.defaultBranch = node.path("default_branch").asText("main");
-                        item.isPrivate = node.path("private").asBoolean(node.path("visibility").asText("").equals("private"));
-                        item.updatedAt = node.path("updated_at").asText("");
-                        list.add(item);
-                    }
-                }
-            } else {
-                log.warn("????????????? 200: {} - {}", resp.statusCode(), resp.body());
-            }
-        } catch (Exception ex) {
-            log.error("?? Token ????????: {}", ex.getMessage());
-        }
-        return list;
-    }
-
-    /**
-     * ???????????????????? (git ls-remote --heads)
-     */
-    public BranchesResult listRemoteBranches(
-            String repoUrl,
-            String authType,
-            String accessToken,
-            String sshKey
-    ) {
-        BranchesResult result = new BranchesResult();
-        if (repoUrl == null || repoUrl.isBlank()) {
-            result.ok = false;
-            result.error = "\u4ed3\u5e93\u8f8c\u7a0b\u5730\u5740\u4e0d\u80fd\u4e3a\u7a7a";
-            return result;
-        }
-
-        repoUrl = repoUrl.trim();
-        File tempKeyFile = null;
-
-        try {
-            validateRepoUrl(repoUrl, authType);
-            String effectiveUrl = repoUrl;
-            Map<String, String> env = new HashMap<>();
-            boolean isSsh = "ssh".equalsIgnoreCase(authType);
-            boolean isToken = "token".equalsIgnoreCase(authType) && accessToken != null && !accessToken.isBlank();
-            if (isSsh) {
-                tempKeyFile = configureSsh(sshKey, env);
-            } else if (isToken) {
-                configureTokenAuth(accessToken, env);
-            }
-
-            // 1. ???? HEAD ??
-            List<String> headCmd = new ArrayList<>();
-            headCmd.add("git");
-            headCmd.add("ls-remote");
-            headCmd.add("--symref");
-            headCmd.add(effectiveUrl);
-            headCmd.add("HEAD");
-
-            ProcessResult headRes = runProcess(headCmd, env, null, 15);
-            if (headRes.exitCode == 0 && !headRes.stdout.isBlank()) {
-                for (String line : headRes.stdout.split("\\r?\\n")) {
-                    if (line.contains("ref: refs/heads/")) {
-                        int idx = line.indexOf("ref: refs/heads/");
-                        int endIdx = line.indexOf("\t", idx);
-                        if (endIdx > 0) {
-                            result.defaultBranch = line.substring(idx + 16, endIdx).trim();
-                        } else {
-                            result.defaultBranch = line.substring(idx + 16).trim();
-                        }
-                    }
-                }
-            }
-
-            // 2. ?????? (refs/heads)
-            List<String> headsCmd = new ArrayList<>();
-            headsCmd.add("git");
-            headsCmd.add("ls-remote");
-            headsCmd.add("--heads");
-            headsCmd.add(effectiveUrl);
-
-            ProcessResult headsRes = runProcess(headsCmd, env, null, 15);
-            if (headsRes.exitCode != 0) {
+            HttpResponse<String> response = client.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+            result.statusCode = response.statusCode();
+            if (response.statusCode() != 200) {
                 result.ok = false;
-                String err = headsRes.stderr.isBlank() ? headsRes.stdout : headsRes.stderr;
-                if (err.isBlank()) err = "\u65e0\u6cd5\u8fde\u63a5\u8f8c\u7a0b\u4ed3\u5e93\u6216\u9274\u6743\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5 URL \u4e0e Token/SSH \u5bc6\u94a5";
-                if (accessToken != null && !accessToken.isBlank()) {
-                    err = err.replace(accessToken, "******");
-                }
-                result.error = err.trim();
+                result.error = "Git provider returned HTTP " + response.statusCode();
                 return result;
             }
 
-            Set<String> branchSet = new LinkedHashSet<>();
-            if (result.defaultBranch != null && !result.defaultBranch.isBlank()) {
-                branchSet.add(result.defaultBranch);
-            }
-
-            for (String line : headsRes.stdout.split("\\r?\\n")) {
-                line = line.trim();
-                if (line.contains("refs/heads/")) {
-                    int idx = line.indexOf("refs/heads/");
-                    String b = line.substring(idx + 11).trim();
-                    if (!b.isBlank()) {
-                        branchSet.add(b);
-                    }
-                }
-            }
-
-            if (branchSet.isEmpty()) {
+            JsonNode root = objectMapper.readTree(response.body());
+            if (!root.isArray()) {
                 result.ok = false;
-                result.error = "Remote repository returned no branch references";
+                result.error = "Git provider returned an unexpected repository list response";
                 return result;
             }
-            if (result.defaultBranch == null) {
-                result.defaultBranch = branchSet.iterator().next();
-            }
 
+            for (JsonNode node : root) {
+                RemoteRepoItem item = new RemoteRepoItem();
+                item.name = node.path("name").asText();
+                item.fullName = node.path("full_name").asText(node.path("path_with_namespace").asText(item.name));
+                item.description = node.path("description").asText("");
+                item.cloneUrl = node.path("clone_url").asText(node.path("http_url_to_repo").asText(""));
+                item.sshUrl = node.path("ssh_url").asText(node.path("ssh_url_to_repo").asText(""));
+                item.defaultBranch = node.path("default_branch").asText("");
+                item.isPrivate = node.path("private").asBoolean(node.path("visibility").asText("").equals("private"));
+                item.updatedAt = node.path("updated_at").asText("");
+                result.repositories.add(item);
+            }
             result.ok = true;
-            result.branches = new ArrayList<>(branchSet);
             return result;
-
-        } catch (Exception ex) {
-            log.error("??????????", ex);
+        } catch (Exception error) {
             result.ok = false;
-            result.error = "\u62c9\u53d6\u5206\u652f\u5f02\u5e38: " + ex.getMessage();
-            return result;
-        } finally {
-            if (tempKeyFile != null && tempKeyFile.exists()) {
-                tempKeyFile.delete();
-            }
-        }
-    }
-
-    /**
-     * 100% ?? Git ?????????? Mock?????
-     */
-    public GitProbeResult testRemoteConnection(
-            String repoUrl,
-            String branch,
-            String authType,
-            String accessToken,
-            String sshKey
-    ) {
-        GitProbeResult result = new GitProbeResult();
-        if (repoUrl == null || repoUrl.isBlank()) {
-            result.ok = false;
-            result.status = "ERROR";
-            result.error = "\u4ed3\u5e93\u8f8c\u7a0b\u5730\u5740\u4e0d\u80fd\u4e3a\u7a7a";
-            result.healthStatus = "error";
-            result.healthMessage = "\u672a\u63d0\u4f9b\u6709\u6548 Git \u8f8c\u7a0b\u5730\u5740";
+            result.error = "Git provider request failed: " + error.getClass().getSimpleName();
             return result;
         }
-
-        repoUrl = repoUrl.trim();
-        String targetBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
-        if (targetBranch.contains(",")) {
-            targetBranch = targetBranch.split(",")[0].trim();
-        }
-        File tempKeyFile = null;
-
-        try {
-            validateRepoUrl(repoUrl, authType);
-            String effectiveUrl = repoUrl;
-            Map<String, String> env = new HashMap<>();
-            boolean isSsh = "ssh".equalsIgnoreCase(authType);
-            boolean isToken = "token".equalsIgnoreCase(authType) && accessToken != null && !accessToken.isBlank();
-            if (isSsh) {
-                tempKeyFile = configureSsh(sshKey, env);
-            } else if (isToken) {
-                configureTokenAuth(accessToken, env);
-            }
-
-            // 2. ???? git ls-remote ????????? SHA
-            List<String> lsRemoteCmd = new ArrayList<>();
-            lsRemoteCmd.add("git");
-            lsRemoteCmd.add("ls-remote");
-            lsRemoteCmd.add("--heads");
-            lsRemoteCmd.add(effectiveUrl);
-            lsRemoteCmd.add(targetBranch);
-
-            ProcessResult lsRes = runProcess(lsRemoteCmd, env, null, 15);
-            if (lsRes.exitCode != 0) {
-                List<String> headCmd = new ArrayList<>();
-                headCmd.add("git");
-                headCmd.add("ls-remote");
-                headCmd.add("--symref");
-                headCmd.add(effectiveUrl);
-                headCmd.add("HEAD");
-                ProcessResult headRes = runProcess(headCmd, env, null, 15);
-                if (headRes.exitCode == 0 && !headRes.stdout.isBlank()) {
-                    lsRes = headRes;
-                    for (String line : headRes.stdout.split("\\r?\\n")) {
-                        if (line.contains("ref: refs/heads/")) {
-                            int idx = line.indexOf("ref: refs/heads/");
-                            int endIdx = line.indexOf("\t", idx);
-                            if (endIdx > 0) {
-                                targetBranch = line.substring(idx + 16, endIdx).trim();
-                            }
-                        }
-                    }
-                } else {
-                    result.ok = false;
-                    result.status = "ERROR";
-                    String errMsg = lsRes.stderr.isBlank() ? lsRes.stdout : lsRes.stderr;
-                    if (errMsg.isBlank()) errMsg = "\u65e0\u6cd5\u8fde\u63a5\u8f8c\u7a0b\u4ed3\u5e93\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u3001\u5730\u5740\u53ca\u5206\u652f\u662f\u5426\u5b58\u5728";
-                    if (accessToken != null && !accessToken.isBlank()) {
-                        errMsg = errMsg.replace(accessToken, "******");
-                    }
-                    result.error = errMsg.trim();
-                    result.healthStatus = "error";
-                    result.healthMessage = "\u8f8c\u7a0b\u8fde\u63a5\u5931\u8d25: " + result.error;
-                    return result;
-                }
-            }
-
-            String remoteSha = null;
-            for (String line : lsRes.stdout.split("\\r?\\n")) {
-                line = line.trim();
-                if (!line.isEmpty()) {
-                    String[] parts = line.split("\\s+");
-                    if (parts.length > 0 && parts[0].length() >= 7) {
-                        remoteSha = parts[0];
-                        break;
-                    }
-                }
-            }
-
-            if (remoteSha == null) {
-                result.ok = false;
-                result.status = "ERROR";
-                result.error = "\u672a\u5728\u8f8c\u7a0b\u4ed3\u5e93\u5206\u652f [" + targetBranch + "] \u627e\u5230\u6709\u6548 Commit";
-                result.healthStatus = "error";
-                result.healthMessage = "\u5206\u652f\u4e0d\u5b58\u5728\u6216\u4e3a\u7a7a\u4ed3\u5e93";
-                return result;
-            }
-
-            result.ok = true;
-            result.status = "CONNECTED";
-            result.branch = targetBranch;
-            result.commitSha = remoteSha.substring(0, Math.min(7, remoteSha.length()));
-
-            try {
-                inspectCommitMetadata(effectiveUrl, targetBranch, env, result);
-            } catch (Exception ex) {
-                log.warn("Unable to read commit metadata after remote ref lookup: {}", ex.getClass().getSimpleName());
-                result.healthStatus = "warning";
-                result.healthMessage = "Remote branch is reachable, but commit metadata could not be read";
-            }
-
-            return result;
-
-        } catch (Exception e) {
-            log.error("Git ?????????", e);
-            result.ok = false;
-            result.status = "ERROR";
-            result.error = "Git ????: " + e.getMessage();
-            result.healthStatus = "error";
-            result.healthMessage = "\u8fde\u63a5\u53d1\u751f\u5185\u90e8\u9519\u8bef";
-            return result;
-        } finally {
-            if (tempKeyFile != null && tempKeyFile.exists()) {
-                tempKeyFile.delete();
-            }
-        }
     }
 
-    private void inspectCommitMetadata(
-            String effectiveUrl,
-            String branch,
-            Map<String, String> env,
-            GitProbeResult result
-    ) {
-        String repoHash = md5(effectiveUrl + "#" + branch);
-        File cacheDir = new File(CACHE_BASE_DIR, repoHash);
-
-        if (!cacheDir.exists()) {
-            if (!cacheDir.mkdirs() && !cacheDir.isDirectory()) {
-                result.healthStatus = "warning";
-                result.healthMessage = "Remote ref is reachable, but local metadata cache could not be created";
-                return;
-            }
-            List<String> cloneCmd = List.of(
-                    "git", "clone", "--bare", "--depth=1", "--single-branch",
-                    "--branch", branch, effectiveUrl, cacheDir.getAbsolutePath()
-            );
-            ProcessResult cloneRes = runProcess(cloneCmd, env, null, 25);
-            if (cloneRes.exitCode != 0) {
-                log.warn("Git metadata clone failed: {}", cloneRes.stderr);
-                result.healthStatus = "warning";
-                result.healthMessage = "Remote ref is reachable, but commit metadata could not be cloned";
-                return;
-            }
-        } else {
-            List<String> fetchCmd = List.of(
-                    "git", "--git-dir=" + cacheDir.getAbsolutePath(),
-                    "fetch", "--depth=1", "origin", branch
-            );
-            ProcessResult fetchRes = runProcess(fetchCmd, env, null, 15);
-            if (fetchRes.exitCode != 0) {
-                result.healthStatus = "warning";
-                result.healthMessage = "Remote ref is reachable, but cached commit metadata could not be refreshed";
-                return;
-            }
-        }
-
-        List<String> logCmd = List.of(
-                "git", "--git-dir=" + cacheDir.getAbsolutePath(),
-                "log", "-1", "--format=%h|%an|%ae|%s|%ci"
-        );
-        ProcessResult logRes = runProcess(logCmd, env, null, 10);
-        if (logRes.exitCode != 0 || logRes.stdout.isBlank()) {
-            result.healthStatus = "warning";
-            result.healthMessage = "Remote ref is reachable, but the latest commit metadata is unavailable";
-            return;
-        }
-
-        String[] parts = logRes.stdout.trim().split("\\|", 5);
-        if (parts.length < 4) {
-            result.healthStatus = "warning";
-            result.healthMessage = "The latest commit metadata response was incomplete";
-            return;
-        }
-        result.commitSha = parts[0].trim();
-        result.commitAuthor = parts[1].trim() + " <" + parts[2].trim() + ">";
-        result.commitMessage = parts[3].trim();
-        result.commitTime = parts.length >= 5 && !parts[4].isBlank() ? parts[4].trim() : null;
-
-        List<String> filesCmd = List.of(
-                "git", "--git-dir=" + cacheDir.getAbsolutePath(),
-                "log", "-1", "--name-only", "--format="
-        );
-        ProcessResult filesRes = runProcess(filesCmd, env, null, 10);
-        if (filesRes.exitCode != 0) {
-            result.filesCount = null;
-            result.healthStatus = "warning";
-            result.healthMessage = "Commit metadata was retrieved, but changed-file names could not be read";
-            return;
-        }
-
-        int fileCount = 0;
-        List<String> sensitiveWarnings = new ArrayList<>();
-        if (!filesRes.stdout.isBlank()) {
-            for (String fileName : filesRes.stdout.split("\\r?\\n")) {
-                String file = fileName.trim();
-                if (file.isEmpty()) continue;
-                fileCount++;
-                String lower = file.toLowerCase(Locale.ROOT);
-                if (lower.endsWith(".env") || lower.contains(".env.")
-                        || lower.endsWith(".pem") || lower.endsWith(".key")
-                        || lower.contains("id_rsa") || lower.contains("id_ed25519")
-                        || lower.contains("secret") || lower.contains("credentials")) {
-                    sensitiveWarnings.add(file);
-                }
-            }
-        }
-        result.filesCount = fileCount;
-
-        if (!sensitiveWarnings.isEmpty()) {
-            result.healthStatus = "warning";
-            result.healthMessage = "Latest commit contains filenames matching sensitive-file heuristics; file contents were not scanned: "
-                    + String.join(", ", sensitiveWarnings);
-        } else {
-            result.healthStatus = "healthy";
-            result.healthMessage = "Latest commit metadata and changed-file names were retrieved; no sensitive-looking filenames were detected (filename-only check)";
-        }
-    }
-
-
-    private static class ProcessResult {
-        int exitCode;
-        String stdout = "";
-        String stderr = "";
-    }
-
-    private static String safeStr(String s) {
-        return s == null ? "" : s;
-    }
-
-    private ProcessResult runProcess(List<String> cmd, Map<String, String> extraEnv, File workDir, int timeoutSeconds) {
-        ProcessResult res = new ProcessResult();
-        try {
-            ProcessBuilder pb = new ProcessBuilder(cmd);
-            if (workDir != null) pb.directory(workDir);
-            if (extraEnv != null && !extraEnv.isEmpty()) {
-                pb.environment().putAll(extraEnv);
-            }
-            pb.redirectErrorStream(false);
-            Process proc = pb.start();
-
-            StringBuilder outBuf = new StringBuilder();
-            StringBuilder errBuf = new StringBuilder();
-
-            Thread tOut = new Thread(() -> {
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        outBuf.append(line).append("\n");
-                    }
-                } catch (IOException ignored) {}
-            });
-
-            Thread tErr = new Thread(() -> {
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(proc.getErrorStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        errBuf.append(line).append("\n");
-                    }
-                } catch (IOException ignored) {}
-            });
-
-            tOut.start();
-            tErr.start();
-
-            boolean finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!finished) {
-                proc.destroyForcibly();
-                res.exitCode = -1;
-                res.stdout = outBuf.toString();
-                res.stderr = "Git \u547d\u4ee4\u6267\u884c\u8d85\u65f6 (" + timeoutSeconds + "s)";
-                return res;
-            }
-
-            tOut.join(2000);
-            tErr.join(2000);
-
-            res.exitCode = proc.exitValue();
-            res.stdout = outBuf.toString();
-            res.stderr = errBuf.toString();
-            return res;
-
-        } catch (Exception ex) {
-            res.exitCode = -1;
-            res.stdout = "";
-            res.stderr = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
-            return res;
-        }
-    }
-
-    private String md5(String input) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] bytes = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : bytes) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return String.valueOf(input.hashCode());
-        }
-    }
-
-    /**
-     * GitHub OAuth Code 换取 Access Token 与用户信息
-     */
-    public Map<String, Object> exchangeGithubOAuthToken(String code, String clientId, String clientSecret) {
-        Map<String, Object> result = new HashMap<>();
-        try {
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .build();
-
-            String tokenUrl = "https://github.com/login/oauth/access_token";
-            String cId = (clientId != null && !clientId.isBlank()) ? clientId.trim() : "";
-            String cSec = (clientSecret != null && !clientSecret.isBlank()) ? clientSecret.trim() : "";
-
-            String jsonPayload = objectMapper.writeValueAsString(Map.of(
-                    "client_id", cId,
-                    "client_secret", cSec,
-                    "code", code.trim()
-            ));
-
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(tokenUrl))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", "OwnAgentPlatform/2.0")
-                    .header("Accept", "application/json")
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(jsonPayload))
-                    .build();
-
-            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200) {
-                JsonNode root = objectMapper.readTree(resp.body());
-                if (root.has("access_token")) {
-                    String accessToken = root.get("access_token").asText();
-                    result.put("ok", true);
-                    result.put("accessToken", accessToken);
-
-                    HttpRequest userReq = HttpRequest.newBuilder()
-                            .uri(URI.create("https://api.github.com/user"))
-                            .timeout(Duration.ofSeconds(10))
-                            .header("User-Agent", "OwnAgentPlatform/2.0")
-                            .header("Authorization", "Bearer " + accessToken)
-                            .header("Accept", "application/json")
-                            .GET()
-                            .build();
-
-                    HttpResponse<String> userResp = client.send(userReq, HttpResponse.BodyHandlers.ofString());
-                    if (userResp.statusCode() == 200) {
-                        JsonNode userNode = objectMapper.readTree(userResp.body());
-                        result.put("login", userNode.path("login").asText());
-                        result.put("name", userNode.path("name").asText(userNode.path("login").asText()));
-                        result.put("avatarUrl", userNode.path("avatar_url").asText());
-                    }
-                    return result;
-                } else if (root.has("error_description")) {
-                    result.put("ok", false);
-                    result.put("error", root.get("error_description").asText());
-                    return result;
-                }
-            }
-            result.put("ok", false);
-            result.put("error", "GitHub 响应异常: HTTP " + resp.statusCode());
-        } catch (Exception ex) {
-            log.error("GitHub OAuth Token 换取失败: {}", ex.getMessage());
-            result.put("ok", false);
-            result.put("error", ex.getMessage());
-        }
-        return result;
-    }
-
-    /**
-     * 真实验证 Token 并返回用户的个人资料（用户名、头像、仓库数）
-     */
     public Map<String, Object> verifyToken(String accessToken, String gitHost) {
         Map<String, Object> result = new HashMap<>();
         if (accessToken == null || accessToken.isBlank()) {
