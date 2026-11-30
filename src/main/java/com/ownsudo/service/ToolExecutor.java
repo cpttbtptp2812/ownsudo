@@ -1,11 +1,8 @@
 package com.ownsudo.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.ownsudo.entity.ApprovalTicket;
-import com.ownsudo.repository.ApprovalTicketRepository;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -23,12 +20,6 @@ public class ToolExecutor {
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     private final Map<String, ToolHandler> registry = new ConcurrentHashMap<>();
-
-    @Autowired(required = false)
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired(required = false)
-    private ApprovalTicketRepository approvalTicketRepository;
 
     @Autowired(required = false)
     private GitService gitService;
@@ -80,64 +71,7 @@ public class ToolExecutor {
             return res;
         });
 
-        // 2. 企业数据安全只读查询 (真实只读校验与执行)
-        registerTool("query_enterprise_db", params -> {
-            String sql = Optional.ofNullable(params.get("sql")).map(Object::toString).orElse("").trim();
-            if (sql.isEmpty()) {
-                throw new IllegalArgumentException("SQL 语句不能为空");
-            }
-            String upper = sql.toUpperCase();
-            // 敏感凭证与核心配置表白名单/黑名单拦截隔离
-            if (upper.contains("SYSTEM_CONFIG") || upper.contains("USER_PASSWORD") || upper.contains("SECRET")) {
-                throw new SecurityException("【安全拦截】系统核心凭证与密钥表受硬件级策略保护，已触发防越权安全熔断！禁止读取或修改敏感凭据。");
-            }
-
-            // 识别高危写操作 (非只读查询：自动触发 Human-in-the-Loop 安全挂起与持久化审批单)
-            boolean isWriteOperation = upper.matches(".*\\b(DROP|DELETE|TRUNCATE|UPDATE|INSERT|ALTER|GRANT|REVOKE|FLUSH)\\b.*")
-                    || (!upper.startsWith("SELECT") && !upper.startsWith("SHOW") && !upper.startsWith("EXPLAIN"));
-
-            if (isWriteOperation) {
-                String ticketId = "ticket-" + UUID.randomUUID().toString().substring(0, 8);
-                if (approvalTicketRepository != null) {
-                    ApprovalTicket ticket = new ApprovalTicket();
-                    ticket.setId(ticketId);
-                    ticket.setInstanceId("session-runtime");
-                    ticket.setNodeId("query_enterprise_db");
-                    ticket.setPolicyLevel("P0_CRITICAL");
-                    ticket.setRiskScore(0.95);
-                    ticket.setOperationSummary(sql);
-                    ticket.setStatus("PENDING");
-                    ticket.setAuditReason("检测到生产数据变更指令，根据合规军规触发安全挂起审批流 (Human-in-the-Loop)");
-                    approvalTicketRepository.save(ticket);
-                }
-                throw new HighRiskApprovalRequiredException(ticketId, sql, "query_enterprise_db",
-                        "【高危写操作触发人机审批 (Human-in-the-Loop)】检测到拟执行数据变更指令: [" + sql + "]。任务已自动挂起，审批单号: " + ticketId + "。请合规安全员在前端操作卡片中进行人工核准或驳回。");
-            }
-            if (jdbcTemplate != null) {
-                List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql);
-                List<Map<String, Object>> safeRows = new java.util.ArrayList<>();
-                for (Map<String, Object> row : rows) {
-                    Map<String, Object> safeRow = new LinkedHashMap<>();
-                    for (Map.Entry<String, Object> entry : row.entrySet()) {
-                        String k = entry.getKey().toLowerCase();
-                        if (k.contains("key") || k.contains("password") || k.contains("secret") || k.contains("token")) {
-                            safeRow.put(entry.getKey(), "****** (企业机密脱敏)");
-                        } else {
-                            safeRow.put(entry.getKey(), entry.getValue());
-                        }
-                    }
-                    safeRows.add(safeRow);
-                }
-                Map<String, Object> result = new LinkedHashMap<>();
-                result.put("querySql", sql);
-                result.put("rowCount", safeRows.size());
-                result.put("rows", safeRows.size() > 50 ? safeRows.subList(0, 50) : safeRows);
-                return result;
-            } else {
-                throw new IllegalStateException(
-                        "Database access is unavailable: JdbcTemplate is not configured");
-            }
-        });
+        // Direct SQL access is intentionally not registered as an Agent tool.
 
         // 3. 财务与高精度数值计算
         registerTool("calculate_expression", params -> {
@@ -380,14 +314,6 @@ public class ToolExecutor {
             return "参数对象为空，必须提供符合 Schema 的 JSON 参数字典";
         }
         switch (toolName) {
-            case "query_enterprise_db":
-                if (!params.containsKey("sql") || params.get("sql") == null) {
-                    return "缺少必填参数 [sql]";
-                }
-                if (!(params.get("sql") instanceof String) || ((String) params.get("sql")).trim().isEmpty()) {
-                    return "参数 [sql] 类型必须为非空字符串";
-                }
-                break;
             case "calculate_expression":
                 if (!params.containsKey("expression") || params.get("expression") == null) {
                     return "缺少必填参数 [expression]";
@@ -464,22 +390,6 @@ public class ToolExecutor {
 
     public List<Map<String, Object>> getToolDefinitions(Set<String> allowedNames) {
         List<Map<String, Object>> list = new ArrayList<>();
-
-        // 1. query_enterprise_db
-        list.add(Map.of(
-            "type", "function",
-            "function", Map.of(
-                "name", "query_enterprise_db",
-                "description", "执行受控的只读 SQL 查询 (仅允许 SELECT/SHOW/EXPLAIN，禁止 DDL/DML)，查询企业数据库表数据",
-                "parameters", Map.of(
-                    "type", "object",
-                    "properties", Map.of(
-                        "sql", Map.of("type", "string", "description", "要执行的只读 SELECT SQL 语句，例如 SELECT id, title FROM chat_session")
-                    ),
-                    "required", List.of("sql")
-                )
-            )
-        ));
 
         // 2. calculate_expression
         list.add(Map.of(
