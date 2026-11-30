@@ -282,7 +282,7 @@ public class LlmClientService {
             List<Map<String, Object>> tools,
             AtomicBoolean isClientConnected
     ) throws Exception {
-        String configuredBaseUrl = getConfig("LLM_BASE_URL", "https://ollama.com/v1");
+        String configuredBaseUrl = getConfig("LLM_BASE_URL", "").trim();
         String configuredModel = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
 
@@ -347,8 +347,14 @@ public class LlmClientService {
         /** Real semantic evaluation using the configured LLM as a Judge. */
     public JsonNode judgeAgentRun(String task, String answer, String evidence, String rubric) throws Exception {
         String configuredBaseUrl = getConfig("LLM_BASE_URL", "https://ollama.com/v1");
-        String configuredModel = getConfig("EVAL_JUDGE_MODEL", getConfig("LLM_MODEL", "gemma4:31b-cloud"));
+        String configuredModel = getConfig("EVAL_JUDGE_MODEL", getConfig("LLM_MODEL", "")).trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
+        if (configuredBaseUrl.isBlank() || configuredModel.isBlank()) {
+            throw new IllegalStateException("Judge model endpoint and model name are not configured");
+        }
+        if (!configuredBaseUrl.contains("localhost") && !configuredBaseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
+            throw new IllegalStateException("Judge provider API key is not configured");
+        }
         String baseUrl = configuredBaseUrl.endsWith("/") ? configuredBaseUrl : configuredBaseUrl + "/";
         String endpoint = baseUrl + "chat/completions";
         String system = "You are an objective AI Agent evaluator. Evaluate only the supplied task, answer and execution evidence. "
@@ -394,30 +400,12 @@ public class LlmClientService {
         if (text == null || text.isBlank()) return null;
 
         String configuredEmbedBase = getConfig("EMBEDDING_BASE_URL", "").trim();
-        String llmBase = getConfig("LLM_BASE_URL", "").trim().trim();
+        String llmBase = getConfig("LLM_BASE_URL", "").trim();
 
-        String targetBaseUrl;
-        if (!configuredEmbedBase.isEmpty()) {
-            targetBaseUrl = configuredEmbedBase;
-        } else {
-            // 关键保护：若 LLM_BASE_URL 是 DeepSeek 等无 embedding 接口的纯对话服务商，坚决不打向 deepseek.com/v1/embeddings
-            if (llmBase.toLowerCase().contains("deepseek.com")) {
-                // 自动解耦并回退至本地 Ollama 专用端点，避免 404
-                targetBaseUrl = "http://localhost:11434/v1";
-            } else {
-                targetBaseUrl = llmBase;
-            }
-        }
-
+        String targetBaseUrl = !configuredEmbedBase.isEmpty() ? configuredEmbedBase : llmBase;
         String embedModel = getConfig("EMBEDDING_MODEL", "").trim();
-        if (embedModel.isEmpty()) {
-            if (targetBaseUrl.contains("openai.com")) {
-                embedModel = "text-embedding-3-small";
-            } else if (targetBaseUrl.contains("siliconflow.cn")) {
-                embedModel = "BAAI/bge-m3";
-            } else {
-                embedModel = "nomic-embed-text";
-            }
+        if (targetBaseUrl.isBlank() || embedModel.isBlank()) {
+            return null;
         }
 
         String apiKey = getConfig("EMBEDDING_API_KEY", "").trim();
@@ -472,6 +460,12 @@ public class LlmClientService {
         String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "").trim();
         String apiKey = (customApiKey != null && !customApiKey.isBlank()) ? customApiKey.trim() : getConfig("LLM_API_KEY", "");
         String model = (customModel != null && !customModel.isBlank()) ? customModel.trim() : getConfig("LLM_MODEL", "").trim();
+        if (baseUrl.isBlank() || model.isBlank()) {
+            return Map.of("ok", false, "msg", "请先配置模型服务地址和模型名称");
+        }
+        if (!baseUrl.contains("localhost") && !baseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
+            return Map.of("ok", false, "msg", "请先配置模型 API Key");
+        }
 
         if (!baseUrl.endsWith("/")) baseUrl += "/";
         String endpoint = baseUrl + "chat/completions";
@@ -531,6 +525,10 @@ public class LlmClientService {
     public Map<String, Object> fetchRemoteModels(String customBaseUrl, String customApiKey) {
         String baseUrl = (customBaseUrl != null && !customBaseUrl.isBlank()) ? customBaseUrl.trim() : getConfig("LLM_BASE_URL", "https://api.deepseek.com/v1");
         String apiKey = (customApiKey != null && !customApiKey.isBlank()) ? customApiKey.trim() : getConfig("LLM_API_KEY", "");
+        if (baseUrl.isBlank()) return Map.of("ok", false, "msg", "请先配置模型服务地址");
+        if (!baseUrl.contains("localhost") && !baseUrl.contains("127.0.0.1") && apiKey.isBlank()) {
+            return Map.of("ok", false, "msg", "请先配置模型 API Key");
+        }
 
         if (!baseUrl.endsWith("/")) baseUrl += "/";
         String endpoint = baseUrl + "models";
