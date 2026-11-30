@@ -374,9 +374,6 @@ public class ToolExecutor {
             return ToolExecutionResult.timeoutError("工具 [" + toolName + "] 执行超时 (超过 " + TIMEOUT_MS + "ms)");
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            if (cause instanceof HighRiskApprovalRequiredException h) {
-                return ToolExecutionResult.approvalRequired(h.getTicketId(), h.getSql(), h.getMessage());
-            }
             if (cause instanceof SecurityException) {
                 return ToolExecutionResult.securityError(cause.getMessage());
             }
@@ -536,15 +533,6 @@ public class ToolExecutor {
             return new ToolExecutionResult(false, false, "INTERNAL_EXECUTION_ERROR", errorMsg, null);
         }
 
-        public static ToolExecutionResult approvalRequired(String ticketId, String sql, String warning) {
-            Map<String, Object> map = new LinkedHashMap<>();
-            map.put("type", "APPROVAL_REQUIRED");
-            map.put("ticketId", ticketId);
-            map.put("sql", sql);
-            map.put("status", "PENDING");
-            map.put("warning", warning);
-            return new ToolExecutionResult(false, false, "PENDING_APPROVAL", warning, map);
-        }
 
         public boolean isSuccess() { return success; }
         public boolean isRetryable() { return retryable; }
@@ -553,20 +541,4 @@ public class ToolExecutor {
         public Object getData() { return data; }
     }
 
-    public static class HighRiskApprovalRequiredException extends RuntimeException {
-        private final String ticketId;
-        private final String sql;
-        private final String toolName;
-
-        public HighRiskApprovalRequiredException(String ticketId, String sql, String toolName, String message) {
-            super(message);
-            this.ticketId = ticketId;
-            this.sql = sql;
-            this.toolName = toolName;
-        }
-
-        public String getTicketId() { return ticketId; }
-        public String getSql() { return sql; }
-        public String getToolName() { return toolName; }
-    }
 }
