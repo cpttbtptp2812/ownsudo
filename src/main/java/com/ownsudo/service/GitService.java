@@ -330,15 +330,14 @@ public class GitService {
     }
 
     public void delete(String id) {
-        GitRepositoryEntity entity = repository.findById(id).orElse(null);
-        if (entity != null) {
-            String branchValue = entity.getBranch() == null ? "main" : entity.getBranch();
-            for (String branch : branchValue.split(",")) {
-                File cacheDir = resolveCacheDir(entity.getRepoUrl(), branch.trim());
-                deleteDirectory(cacheDir);
-            }
+        GitRepositoryEntity entity = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Repository not found: " + id));
+        String branchValue = entity.getBranch() == null ? "main" : entity.getBranch();
+        for (String branch : branchValue.split(",")) {
+            File cacheDir = resolveCacheDir(entity.getRepoUrl(), branch.trim());
+            deleteDirectory(cacheDir);
         }
-        repository.deleteById(id);
+        repository.delete(entity);
     }
 
     private void deleteDirectory(File directory) {
