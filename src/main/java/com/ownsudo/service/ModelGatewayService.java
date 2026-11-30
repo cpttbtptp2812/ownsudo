@@ -113,7 +113,7 @@ public class ModelGatewayService {
         ctx.primaryChannel = configuredBaseUrl.isBlank()
                 ? "主模型未配置"
                 : selectedModel + " (" + configuredBaseUrl + ")";
-        ctx.fallbackChannel = "Ollama localhost:11434（仅当后端主机已部署；可用性未探测）";
+        ctx.fallbackChannel = fallbackModel == null || fallbackModel.isBlank() ? "未配置备用模型" : "Ollama localhost:11434 / " + fallbackModel + "（可用性未探测）";
 
         // 场景 A: 断路器处于 OPEN 状态，直接熔断走备用通道
         if ("OPEN".equals(circuitState)) {
@@ -166,7 +166,6 @@ public class ModelGatewayService {
             return ctx;
 
         } catch (Exception e) {
-            long failDuration = System.currentTimeMillis() - startCall;
             long switchStart = System.currentTimeMillis();
 
             String errDesc = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
@@ -292,8 +291,10 @@ public class ModelGatewayService {
         map.put("circuitState", circuitState);
         map.put("consecutiveFailures", consecutiveFailures.get());
         map.put("primaryChannel", baseUrl.isBlank() ? "主模型未配置" : (model.isBlank() ? baseUrl : model + " (" + baseUrl + ")"));
-        map.put("fallbackChannel", "Ollama localhost:11434（可用性未探测）");
-        map.put("fallbackStatus", "NOT_PROBED");
+        map.put("fallbackChannel", fallbackModel == null || fallbackModel.isBlank()
+                ? "未配置备用模型"
+                : "Ollama localhost:11434 / " + fallbackModel + "（可用性未探测）");
+        map.put("fallbackStatus", fallbackModel == null || fallbackModel.isBlank() ? "NOT_CONFIGURED" : "NOT_PROBED");
         map.put("recoveryCooldownSec", RECOVERY_TIMEOUT_MS / 1000);
         return map;
     }
