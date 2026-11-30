@@ -131,37 +131,7 @@ public class ModelGatewayService {
         }
 
         // 场景 B: 正常 CLOSED 或 HALF_OPEN 状态，尝试主通道
-        // 1. 检查故障模拟演练
-        if (simulatePrimaryTimeout.get()) {
-            long switchStart = System.currentTimeMillis();
-            Thread.sleep(3000); // 模拟耗时 3 秒超时
-            triggerCircuitFailure("模拟故障演练：主通道 3000ms 响应超时熔断");
-            ctx.triggered = true;
-            ctx.reason = "模拟故障演练：主通道响应超时 (>=3000ms) 触发网关熔断";
-            ctx.switchLatencyMs = Math.max(15, System.currentTimeMillis() - switchStart);
-            ctx.circuitState = circuitState;
-
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 响应延迟，已自动为您平滑切换至备用私有通道 (" + ctx.fallbackChannel + ")，保障问答业务零中断。\n\n");
-
-            executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
-            return ctx;
-        }
-
-        if (simulatePrimaryRateLimit.get()) {
-            long switchStart = System.currentTimeMillis();
-            triggerCircuitFailure("模拟故障演练：上游网关抛出 HTTP 429 Too Many Requests");
-            ctx.triggered = true;
-            ctx.reason = "模拟故障演练：上游供应商返回 HTTP 429 限流，触发断路器";
-            ctx.switchLatencyMs = Math.max(12, System.currentTimeMillis() - switchStart);
-            ctx.circuitState = circuitState;
-
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 遭遇服务限流，已自动为您平滑切换至备用私有通道 (" + ctx.fallbackChannel + ")，保障问答业务零中断。\n\n");
-
-            executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
-            return ctx;
-        }
-
-        // 2. 真实主通道执行并具备 3500ms 超时前置熔断与异常捕获
+        // Attempt the configured primary model. Failures are handled by the circuit breaker.
         long startCall = System.currentTimeMillis();
         try {
             // 如果主通道未配置有效 API Key 且不是本地，直接降级至备用
