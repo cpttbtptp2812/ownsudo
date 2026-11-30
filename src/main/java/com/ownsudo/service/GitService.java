@@ -330,7 +330,27 @@ public class GitService {
     }
 
     public void delete(String id) {
+        GitRepositoryEntity entity = repository.findById(id).orElse(null);
+        if (entity != null) {
+            String branchValue = entity.getBranch() == null ? "main" : entity.getBranch();
+            for (String branch : branchValue.split(",")) {
+                File cacheDir = resolveCacheDir(entity.getRepoUrl(), branch.trim());
+                deleteDirectory(cacheDir);
+            }
+        }
         repository.deleteById(id);
+    }
+
+    private void deleteDirectory(File directory) {
+        if (directory == null || !directory.exists()) return;
+        try (var paths = Files.walk(directory.toPath())) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try { Files.deleteIfExists(path); }
+                catch (IOException error) { log.warn("Unable to remove Git cache entry: {}", path.getFileName()); }
+            });
+        } catch (IOException error) {
+            log.warn("Unable to remove Git cache directory: {}", directory.getName());
+        }
     }
 
     /**
@@ -1031,7 +1051,7 @@ public class GitService {
             return list;
         }
 
-        int n = limit > 0 ? limit : 15;
+        int n = limit > 0 ? Math.min(limit, 100) : 15;
         List<String> cmd = List.of(
             "git", "--git-dir=" + cacheDir.getAbsolutePath(),
             "log", "-" + n, "--format=%h|%an <%ae>|%s|%ci"
@@ -1087,6 +1107,11 @@ public class GitService {
         }
 
         String targetSha = (sha != null && !sha.isBlank()) ? sha.trim() : (entity.getLastCommitSha() != null ? entity.getLastCommitSha() : "HEAD");
+        if (!"HEAD".equals(targetSha) && !targetSha.matches("[0-9a-fA-F]{7,40}")) {
+            result.ok = false;
+            result.error = "Commit SHA must be a 7-40 character hexadecimal hash";
+            return result;
+        }
 
         // 1. 获取提交元信息
         List<String> metaCmd = List.of(
@@ -1181,9 +1206,20 @@ public class GitService {
         }
 
         String targetBase = (baseBranch != null && !baseBranch.isBlank()) ? baseBranch.trim() : branch;
-        String cleanBranch = (branchName != null && !branchName.isBlank())
-                ? branchName.trim()
-                : "fix/patch-" + System.currentTimeMillis();
+        if (branchName == null || branchName.isBlank()) {
+            res.put("ok", false);
+            res.put("error", "Branch name is required");
+            return res;
+        }
+        String cleanBranch = branchName.trim();
+        if (!cleanBranch.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+                || cleanBranch.contains("..") || cleanBranch.contains("//")
+                || cleanBranch.endsWith("/") || cleanBranch.endsWith(".lock")
+                || cleanBranch.contains("@{")) {
+            res.put("ok", false);
+            res.put("error", "Invalid Git branch name");
+            return res;
+        }
 
         List<String> cmd = List.of(
             "git", "--git-dir=" + cacheDir.getAbsolutePath(),
@@ -1194,7 +1230,7 @@ public class GitService {
             res.put("ok", true);
             res.put("branch", cleanBranch);
             res.put("baseBranch", targetBase);
-            res.put("message", "成功基于 " + targetBase + " 创建修复分支: " + cleanBranch);
+            res.put("message", "已在本地 Git 缓存中创建分支 " + cleanBranch + "，尚未推送到远程仓库");
         } else {
             res.put("ok", false);
             res.put("error", pRes.stderr.isBlank() ? pRes.stdout : pRes.stderr);
