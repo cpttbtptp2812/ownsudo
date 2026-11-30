@@ -51,6 +51,10 @@ class OwnAgentClient:
     def close(self) -> None:
         self._client.close()
 
+    @property
+    def worker_api_key_configured(self) -> bool:
+        return bool(self._worker_api_key)
+
     def register_tool(
         self,
         tool_name: str,
