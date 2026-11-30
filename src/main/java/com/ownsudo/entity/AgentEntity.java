@@ -39,10 +39,10 @@ public class AgentEntity {
     private String selectedToolsJson;
 
     @Column(name = "kb_count")
-    private Integer kbCount = 0;
+    private Integer kbCount;
 
     @Column(name = "enable_memory")
-    private Boolean enableMemory = true;
+    private Boolean enableMemory = false;
 
     @Column(name = "created_at")
     private LocalDateTime createdAt;
@@ -93,10 +93,10 @@ public class AgentEntity {
     public String getSelectedToolsJson() { return selectedToolsJson; }
     public void setSelectedToolsJson(String selectedToolsJson) { this.selectedToolsJson = selectedToolsJson; }
 
-    public Integer getKbCount() { return kbCount != null ? kbCount : 0; }
+    public Integer getKbCount() { return kbCount; }
     public void setKbCount(Integer kbCount) { this.kbCount = kbCount; }
 
-    public Boolean getEnableMemory() { return enableMemory != null ? enableMemory : true; }
+    public Boolean getEnableMemory() { return enableMemory != null ? enableMemory : false; }
     public void setEnableMemory(Boolean enableMemory) { this.enableMemory = enableMemory; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
