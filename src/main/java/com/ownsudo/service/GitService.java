@@ -7,6 +7,7 @@ import com.ownsudo.repository.GitRepositoryEntityRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.*;
@@ -26,11 +27,22 @@ import java.util.concurrent.TimeUnit;
 public class GitService {
 
     private static final Logger log = LoggerFactory.getLogger(GitService.class);
-    private static final String DEFAULT_SSH_KEY_PATH = "C:\\Users\\17301\\.ssh\\id_ed25519";
     private static final String CACHE_BASE_DIR = "./data/git_cache";
 
     @Autowired
     private GitRepositoryEntityRepository repository;
+
+    @Autowired
+    private GitSecretEncryptionService gitSecretEncryptionService;
+
+    @Value("${ownagent.git.allowed-hosts:github.com,gitlab.com,gitee.com,bitbucket.org}")
+    private String allowedGitHosts;
+
+    @Value("${ownagent.git.known-hosts-file:}")
+    private String configuredKnownHostsFile;
+
+    @Value("${ownagent.git.allow-system-ssh-key:false}")
+    private boolean allowSystemSshKey;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
