@@ -16,6 +16,8 @@ spring:
 ownagent:
   workflow:
     allowed-http-hosts: ${OWNAGENT_WORKFLOW_ALLOWED_HOSTS:}
+  llm:
+    allowed-hosts: ${OWNAGENT_LLM_ALLOWED_HOSTS:}
 
 app:
   cors:
