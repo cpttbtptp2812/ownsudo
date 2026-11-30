@@ -54,8 +54,6 @@ public class ModelGatewayService {
     private static final long RECOVERY_TIMEOUT_MS = 30_000; // 30 秒熔断冷却期
 
     // ── 故障注入演练开关 (用于面试或测试一键演示主通道 3s 超时降级) ──
-    private final AtomicBoolean simulatePrimaryTimeout = new AtomicBoolean(false);
-    private final AtomicBoolean simulatePrimaryRateLimit = new AtomicBoolean(false);
 
     /**
      * 故障转移上下文结果
@@ -67,18 +65,6 @@ public class ModelGatewayService {
         public String reason = "";
         public long switchLatencyMs = 0;
         public String circuitState = "CLOSED";
-    }
-
-    public boolean isSimulatePrimaryTimeout() {
-        return simulatePrimaryTimeout.get();
-    }
-
-    public void setSimulatePrimaryTimeout(boolean simulate) {
-        this.simulatePrimaryTimeout.set(simulate);
-    }
-
-    public boolean isSimulatePrimaryRateLimit() {
-        return simulatePrimaryRateLimit.get();
     }
 
     public void setSimulatePrimaryRateLimit(boolean simulate) {
@@ -93,8 +79,6 @@ public class ModelGatewayService {
     public void resetCircuit() {
         circuitState = "CLOSED";
         consecutiveFailures.set(0);
-        simulatePrimaryTimeout.set(false);
-        simulatePrimaryRateLimit.set(false);
     }
 
     private void checkCircuitRecovery() {
