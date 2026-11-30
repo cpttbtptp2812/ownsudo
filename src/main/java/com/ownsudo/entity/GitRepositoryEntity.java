@@ -37,13 +37,13 @@ public class GitRepositoryEntity {
     private String localPath;
 
     @Column(name = "polling_interval_minutes")
-    private Integer pollingIntervalMinutes = 5;
+    private Integer pollingIntervalMinutes;
 
     @Column(name = "auto_analyze_commit")
-    private Boolean autoAnalyzeCommit = true;
+    private Boolean autoAnalyzeCommit = false;
 
     @Column(nullable = false)
-    private Boolean enabled = true;
+    private Boolean enabled = false;
 
     @Column(length = 32)
     private String status = "unverified"; // "connected", "disconnected", "connecting", "error"
@@ -86,7 +86,7 @@ public class GitRepositoryEntity {
         if (authType == null || authType.isBlank()) authType = "none";
         if (status == null) status = "unverified";
         if (healthStatus == null) healthStatus = "unknown";
-        if (enabled == null) enabled = true;
+        if (enabled == null) enabled = false;
     }
 
     @PreUpdate
