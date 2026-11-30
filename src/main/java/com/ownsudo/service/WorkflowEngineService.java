@@ -125,16 +125,17 @@ public class WorkflowEngineService {
      */
     public WorkflowInstance startWorkflow(String workflowId, String triggeredBy, String inputParams) {
         if (workflowId == null || workflowId.isBlank()) {
-            List<WorkflowDefinition> allWfs = definitionService.getAllDefinitions();
-            if (!allWfs.isEmpty()) {
-                workflowId = allWfs.get(0).getId();
-            } else {
-                throw new IllegalArgumentException("未指定 workflowId 且系统中暂无已配置的业务流程");
-            }
+            throw new IllegalArgumentException("workflowId is required");
         }
         if (triggeredBy == null || triggeredBy.isBlank()) {
-            triggeredBy = "system_operator";
+            throw new IllegalArgumentException("triggeredBy is required");
         }
+        WorkflowDefinition definition = definitionService.getDefinitionById(workflowId)
+                .orElseThrow(() -> new IllegalArgumentException("Workflow definition not found: " + workflowId));
+        if (!Boolean.TRUE.equals(definition.getEnabled())) {
+            throw new IllegalArgumentException("Workflow is disabled: " + workflowId);
+        }
+        parseWorkflowSteps(definition);
 
         String instanceId = "wf-inst-" + UUID.randomUUID().toString().substring(0, 8);
         WorkflowInstance instance = new WorkflowInstance();
@@ -155,20 +156,9 @@ public class WorkflowEngineService {
         try {
             broadcastEvent(instanceId, new WorkflowEventMessage("INSTANCE_STARTED", instanceId, null, "RUNNING", "Workflow Instance Initialized"));
 
-            Optional<WorkflowDefinition> optDef = definitionService.getDefinitionById(workflowId);
-            List<Map<String, Object>> dynamicSteps = null;
-
-            if (optDef.isPresent() && optDef.get().getTopologyJson() != null && !optDef.get().getTopologyJson().isBlank()) {
-                try {
-                    dynamicSteps = objectMapper.readValue(optDef.get().getTopologyJson(), new TypeReference<>() {});
-                } catch (Exception e) {
-                    log.warn("Failed to parse dynamic steps from topologyJson: " + workflowId, e);
-                }
-            }
-
-            if (dynamicSteps == null || dynamicSteps.isEmpty()) {
-                dynamicSteps = buildStandardSteps(optDef.orElse(null));
-            }
+            WorkflowDefinition definition = definitionService.getDefinitionById(workflowId)
+                    .orElseThrow(() -> new IllegalArgumentException("Workflow definition not found: " + workflowId));
+            List<Map<String, Object>> dynamicSteps = parseWorkflowSteps(definition);
 
             WorkflowInstance instance = instanceRepository.findById(instanceId).orElseThrow();
             String inputParams = instance.getInputParams();
@@ -241,7 +231,8 @@ public class WorkflowEngineService {
 
             } else if ("RULE_CHECK".equalsIgnoreCase(nodeType)) {
                 // 2. 真实 Spring SpEL 表达式求值
-                String ruleExpr = String.valueOf(config.getOrDefault("ruleExpr", "amount <= 50000"));
+                String ruleExpr = String.valueOf(config.getOrDefault("ruleExpr", "")).trim();
+                if (ruleExpr.isEmpty()) throw new IllegalArgumentException("RULE_CHECK requires an explicit ruleExpr");
                 boolean passed = evaluateSpelRule(ruleExpr, ctx);
                 double riskScore = passed ? 0.08 : 0.88;
                 ctx.put("lastRiskScore", riskScore);
@@ -549,20 +540,9 @@ public class WorkflowEngineService {
             WorkflowInstance instance = instanceRepository.findById(instanceId).orElseThrow();
             String workflowId = instance.getWorkflowId();
 
-            Optional<WorkflowDefinition> optDef = definitionService.getDefinitionById(workflowId);
-            List<Map<String, Object>> dynamicSteps = null;
-
-            if (optDef.isPresent() && optDef.get().getTopologyJson() != null && !optDef.get().getTopologyJson().isBlank()) {
-                try {
-                    dynamicSteps = objectMapper.readValue(optDef.get().getTopologyJson(), new TypeReference<>() {});
-                } catch (Exception e) {
-                    log.warn("Failed to parse dynamic steps for resume: " + workflowId, e);
-                }
-            }
-
-            if (dynamicSteps == null || dynamicSteps.isEmpty()) {
-                dynamicSteps = buildStandardSteps(optDef.orElse(null));
-            }
+            WorkflowDefinition definition = definitionService.getDefinitionById(workflowId)
+                    .orElseThrow(() -> new IllegalArgumentException("Workflow definition not found: " + workflowId));
+            List<Map<String, Object>> dynamicSteps = parseWorkflowSteps(definition);
 
             String currentNodeId = instance.getCurrentNodeId();
             int startIndex = 0;
@@ -846,41 +826,42 @@ public class WorkflowEngineService {
         }
     }
 
-    private List<Map<String, Object>> buildStandardSteps(WorkflowDefinition def) {
-        List<Map<String, Object>> steps = new ArrayList<>();
-        String name = def != null ? def.getName() : "标准业务流水线";
-
-        steps.add(Map.of(
-                "id", "step-1-extract",
-                "name", name + " - 业务输入与参数解析",
-                "type", "INPUT_EXTRACT",
-                "config", Map.of("fields", "applicant, amount, totalAmount, prepaymentRatio, action, targetDb", "maskSensitive", true)
-        ));
-        steps.add(Map.of(
-                "id", "step-2-rule",
-                "name", name + " - 业务规则合规校验",
-                "type", "RULE_CHECK",
-                "config", Map.of("ruleExpr", "amount <= 50000 && action != 'DROP_TABLE'")
-        ));
-        steps.add(Map.of(
-                "id", "step-3-gate",
-                "name", name + " - 高危操作人工复核闸口",
-                "type", "HITL_APPROVAL",
-                "config", Collections.emptyMap()
-        ));
-        steps.add(Map.of(
-                "id", "step-4-api",
-                "name", name + " - 业务系统接口执行",
-                "type", "HTTP_TOOL",
-                "config", Map.of("apiUrl", "http://127.0.0.1:8080/api/integration/finance/reimbursement-settle", "apiMethod", "POST")
-        ));
-        steps.add(Map.of(
-                "id", "step-5-audit",
-                "name", name + " - 全流程操作审计存证",
-                "type", "LLM_REDUCE",
-                "config", Map.of("outputFormat", "STRUCTURED_AUDIT")
-        ));
-        return steps;
+    private List<Map<String, Object>> parseWorkflowSteps(WorkflowDefinition definition) {
+        if (definition == null || definition.getTopologyJson() == null || definition.getTopologyJson().isBlank()) {
+            throw new IllegalArgumentException("Workflow has no executable topology; configure nodes before running");
+        }
+        try {
+            List<Map<String, Object>> steps = objectMapper.readValue(
+                    definition.getTopologyJson(), new TypeReference<List<Map<String, Object>>>() {});
+            if (steps == null || steps.isEmpty()) {
+                throw new IllegalArgumentException("Workflow topology must contain at least one node");
+            }
+            Set<String> ids = new HashSet<>();
+            Set<String> supportedTypes = Set.of("INPUT_EXTRACT", "RULE_CHECK", "HITL_APPROVAL", "HTTP_TOOL", "LLM_REDUCE");
+            for (Map<String, Object> step : steps) {
+                String id = step == null ? "" : String.valueOf(step.getOrDefault("id", "")).trim();
+                String type = step == null ? "" : String.valueOf(step.getOrDefault("type", "")).trim().toUpperCase(Locale.ROOT);
+                if (id.isEmpty() || !ids.add(id)) {
+                    throw new IllegalArgumentException("Workflow node IDs must be present and unique");
+                }
+                if (!supportedTypes.contains(type)) {
+                    throw new IllegalArgumentException("Unsupported workflow node type: " + type);
+                }
+                Object rawConfig = step.get("config");
+                Map<?, ?> config = rawConfig instanceof Map<?, ?> ? (Map<?, ?>) rawConfig : Collections.emptyMap();
+                if ("RULE_CHECK".equals(type) && String.valueOf(config.getOrDefault("ruleExpr", "")).isBlank()) {
+                    throw new IllegalArgumentException("RULE_CHECK node " + id + " requires ruleExpr");
+                }
+                if ("HTTP_TOOL".equals(type) && String.valueOf(config.getOrDefault("apiUrl", "")).isBlank()) {
+                    throw new IllegalArgumentException("HTTP_TOOL node " + id + " requires apiUrl");
+                }
+            }
+            return steps;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Workflow topology JSON is invalid", e);
+        }
     }
 
     private String sha256(String input) {
