@@ -25,11 +25,10 @@ import java.util.function.Consumer;
 /**
  * 企业级大模型多通道高可用容灾与断路器网关 (Multi-Model Failover Circuit Breaker Gateway)
  * 核心机制：
- * 1. 主通道默认路由云端通义千问 (Qwen-Plus)；
- * 2. 主通道执行 3000ms 超时前置嗅探与 HTTP 429 限流捕获；
- * 3. 故障发生时毫秒级自动热切换至本地 Ollama 或备用私有化算力；
- * 4. 断路器三态管理：CLOSED (正常), OPEN (熔断隔离), HALF_OPEN (半开试探)；
- * 5. 全链路告警与 Trace 指标打标，杜绝业务感知中断。
+ * 1. 主通道使用服务端配置的 OpenAI-compatible endpoint；
+ * 2. 真实请求失败后累计失败次数并按阈值打开断路器；
+ * 3. 故障后 best-effort 尝试后端主机上的 Ollama，未部署时返回明确诊断信息；
+ * 4. 断路器三态管理：CLOSED、OPEN、HALF_OPEN。
  */
 @Service
 public class ModelGatewayService {
@@ -65,10 +64,6 @@ public class ModelGatewayService {
         public String reason = "";
         public long switchLatencyMs = 0;
         public String circuitState = "CLOSED";
-    }
-
-    public void setSimulatePrimaryRateLimit(boolean simulate) {
-        this.simulatePrimaryRateLimit.set(simulate);
     }
 
     public String getCircuitState() {
@@ -169,7 +164,7 @@ public class ModelGatewayService {
             long switchStart = System.currentTimeMillis();
 
             String errDesc = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            boolean isTimeout = e instanceof TimeoutException || e instanceof SocketTimeoutException || failDuration >= 3000;
+            boolean isTimeout = e instanceof TimeoutException || e instanceof SocketTimeoutException;
             boolean isRateLimit = errDesc.contains("429");
 
             String failureReason = isTimeout
@@ -183,7 +178,7 @@ public class ModelGatewayService {
             ctx.circuitState = circuitState;
             ctx.switchLatencyMs = Math.max(15, System.currentTimeMillis() - switchStart);
 
-            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 异常已自动切换至备用通道 (" + ctx.fallbackChannel + ")，保障问答业务零中断。\n\n");
+            onReasoning.accept("\n> 🛡️ **[高可用通道自动切换]** 检测到主通道 (" + ctx.primaryChannel + ") 异常已自动切换至备用通道 (" + ctx.fallbackChannel + ")，备用端点可用时继续处理；否则返回服务诊断。\n\n");
 
             // 无缝由备用通道接管
             executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
