@@ -106,45 +106,56 @@ public class GitService {
     }
 
     public GitRepositoryEntity save(GitRepositoryEntity entity) {
-        // 仓库 URL 唯一性防重校验：同 URL 自动复用并更新已有实体，严防产生多条冗余记录
-        if (entity.getRepoUrl() != null && !entity.getRepoUrl().isBlank()) {
-            String targetNormalized = normalizeRepoUrl(entity.getRepoUrl());
-            List<GitRepositoryEntity> all = repository.findAll();
-            for (GitRepositoryEntity existing : all) {
-                if (existing.getId() != null && !existing.getId().equals(entity.getId())) {
-                    if (targetNormalized.equals(normalizeRepoUrl(existing.getRepoUrl()))) {
-                        // 复用已存的实体 ID 并保留原始创建时间，将其作为更新处理
-                        entity.setId(existing.getId());
-                        if (entity.getCreatedAt() == null) {
-                            entity.setCreatedAt(existing.getCreatedAt());
-                        }
-                        break;
-                    }
-                }
-            }
+        if (entity.getRepoUrl() == null || entity.getRepoUrl().isBlank()) {
+            throw new IllegalArgumentException("Repository URL is required");
         }
+        String authType = entity.getAuthType() == null || entity.getAuthType().isBlank()
+                ? "none" : entity.getAuthType().trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("none", "token", "ssh").contains(authType)) {
+            throw new IllegalArgumentException("Unsupported Git authentication type");
+        }
+        validateRepoUrl(entity.getRepoUrl(), authType);
 
-        if (entity.getId() == null || entity.getId().isBlank()) {
+        GitRepositoryEntity existing = null;
+        if (entity.getId() != null && !entity.getId().isBlank()) {
+            existing = repository.findById(entity.getId()).orElse(null);
+        }
+        if (existing == null) {
+            String normalized = normalizeRepoUrl(entity.getRepoUrl());
+            existing = repository.findAll().stream()
+                    .filter(item -> item.getId() != null && normalized.equals(normalizeRepoUrl(item.getRepoUrl())))
+                    .findFirst().orElse(null);
+        }
+        if (existing != null) {
+            entity.setId(existing.getId());
+            if (entity.getCreatedAt() == null) entity.setCreatedAt(existing.getCreatedAt());
+        } else if (entity.getId() == null || entity.getId().isBlank()) {
             entity.setId("repo-" + UUID.randomUUID().toString().substring(0, 8));
         }
-        if (entity.getBranch() == null || entity.getBranch().isBlank()) {
-            entity.setBranch("main");
+
+        String tokenInput = entity.getAccessToken();
+        String sshInput = entity.getSshKey();
+        if (existing != null && "token".equals(authType) && (tokenInput == null || tokenInput.isBlank())) {
+            tokenInput = existing.getAccessToken();
         }
-        if (entity.getAuthType() == null || entity.getAuthType().isBlank()) {
-            entity.setAuthType("none");
+        if (existing != null && "ssh".equals(authType) && (sshInput == null || sshInput.isBlank())) {
+            sshInput = existing.getSshKey();
         }
 
-        // ????????????? (?????????????)
+        String tokenForProbe = "token".equals(authType) ? gitSecretEncryptionService.decryptForUse(tokenInput) : "";
+        String sshForProbe = "ssh".equals(authType) ? gitSecretEncryptionService.decryptForUse(sshInput) : "";
+        if ("ssh".equals(authType) && "SYSTEM".equalsIgnoreCase(sshForProbe) && !allowSystemSshKey) {
+            throw new SecurityException("Server default SSH identity is disabled; provide a dedicated private key");
+        }
+
+        entity.setAuthType(authType);
+        if (entity.getBranch() == null || entity.getBranch().isBlank()) entity.setBranch("main");
         String probeBranch = entity.getBranch().contains(",")
                 ? entity.getBranch().split(",")[0].trim()
                 : entity.getBranch();
 
         GitProbeResult probe = testRemoteConnection(
-                entity.getRepoUrl(),
-                probeBranch,
-                entity.getAuthType(),
-                entity.getAccessToken(),
-                entity.getSshKey()
+                entity.getRepoUrl(), probeBranch, authType, tokenForProbe, sshForProbe
         );
 
         if (probe.ok) {
@@ -153,20 +164,20 @@ public class GitService {
             entity.setLastCommitAuthor(probe.commitAuthor);
             entity.setLastCommitMessage(probe.commitMessage);
             entity.setLastCommitTime(probe.commitTime);
-            entity.setFilesCount(probe.filesCount != null ? probe.filesCount : 0);
+            entity.setFilesCount(probe.filesCount);
             entity.setHealthStatus(probe.healthStatus);
             entity.setHealthMessage(probe.healthMessage);
             entity.setErrorMsg(null);
         } else {
             entity.setStatus("error");
             entity.setHealthStatus("error");
-            entity.setHealthMessage("\u4ed3\u5e93\u8fde\u901a\u68c0\u6d4b\u672a\u901a\u8fc7");
+            entity.setHealthMessage("仓库连接检测未通过");
             entity.setErrorMsg(probe.error);
         }
 
-        if (entity.getCreatedAt() == null) {
-            entity.setCreatedAt(LocalDateTime.now());
-        }
+        entity.setAccessToken("token".equals(authType) ? gitSecretEncryptionService.encrypt(tokenForProbe) : null);
+        entity.setSshKey("ssh".equals(authType) ? gitSecretEncryptionService.encrypt(sshForProbe) : null);
+        if (entity.getCreatedAt() == null) entity.setCreatedAt(LocalDateTime.now());
         entity.setUpdatedAt(LocalDateTime.now());
         return repository.save(entity);
     }
@@ -183,8 +194,8 @@ public class GitService {
                 entity.getRepoUrl(),
                 probeBranch,
                 entity.getAuthType(),
-                entity.getAccessToken(),
-                entity.getSshKey()
+                gitSecretEncryptionService.decryptForUse(entity.getAccessToken()),
+                gitSecretEncryptionService.decryptForUse(entity.getSshKey())
         );
 
         if (probe.ok) {
@@ -193,7 +204,7 @@ public class GitService {
             entity.setLastCommitAuthor(probe.commitAuthor);
             entity.setLastCommitMessage(probe.commitMessage);
             entity.setLastCommitTime(probe.commitTime);
-            entity.setFilesCount(probe.filesCount != null ? probe.filesCount : 0);
+            entity.setFilesCount(probe.filesCount);
             entity.setHealthStatus(probe.healthStatus);
             entity.setHealthMessage(probe.healthMessage);
             entity.setErrorMsg(null);
