@@ -33,7 +33,7 @@ public class NodeExecution {
     private String outputPayload;
 
     @Column(name = "cost_tokens")
-    private Integer costTokens = 0;
+    private Integer costTokens;
 
     @Column(name = "latency_ms")
     private Long latencyMs = 0L;
