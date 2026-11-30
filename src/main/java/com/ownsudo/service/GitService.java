@@ -169,41 +169,48 @@ public class GitService {
     }
 
     private File configureSsh(String sshKey, Map<String, String> env) throws IOException {
-        String keyPath;
         File tempKeyFile = null;
-        if (sshKey == null || sshKey.isBlank() || "SYSTEM".equalsIgnoreCase(sshKey.trim())) {
-            if (!allowSystemSshKey) {
-                throw new SecurityException("Server default SSH identity is disabled; provide a dedicated private key");
+        try {
+            String keyPath;
+            if (sshKey == null || sshKey.isBlank() || "SYSTEM".equalsIgnoreCase(sshKey.trim())) {
+                if (!allowSystemSshKey) {
+                    throw new SecurityException("Server default SSH identity is disabled; provide a dedicated private key");
+                }
+                keyPath = Paths.get(System.getProperty("user.home"), ".ssh", "id_ed25519").toAbsolutePath().toString();
+                if (!Files.isRegularFile(Paths.get(keyPath))) {
+                    throw new SecurityException("Configured server SSH identity file does not exist");
+                }
+            } else {
+                tempKeyFile = File.createTempFile("ownagent-git-ssh-", ".key");
+                Files.writeString(tempKeyFile.toPath(), sshKey.trim(), StandardCharsets.UTF_8);
+                try {
+                    Files.setPosixFilePermissions(tempKeyFile.toPath(), PosixFilePermissions.fromString("rw-------"));
+                } catch (UnsupportedOperationException ignored) {
+                    tempKeyFile.setReadable(false, false);
+                    tempKeyFile.setReadable(true, true);
+                    tempKeyFile.setWritable(false, false);
+                    tempKeyFile.setWritable(true, true);
+                }
+                keyPath = tempKeyFile.getAbsolutePath();
             }
-            keyPath = Paths.get(System.getProperty("user.home"), ".ssh", "id_ed25519").toAbsolutePath().toString();
-        } else {
-            tempKeyFile = File.createTempFile("ownagent-git-ssh-", ".key");
-            Files.writeString(tempKeyFile.toPath(), sshKey.trim(), StandardCharsets.UTF_8);
-            try {
-                Files.setPosixFilePermissions(tempKeyFile.toPath(), PosixFilePermissions.fromString("rw-------"));
-            } catch (UnsupportedOperationException ignored) {
-                tempKeyFile.setReadable(false, false);
-                tempKeyFile.setReadable(true, true);
-                tempKeyFile.setWritable(false, false);
-                tempKeyFile.setWritable(true, true);
-            }
-            keyPath = tempKeyFile.getAbsolutePath();
-        }
 
-        Path knownHosts = configuredKnownHostsFile == null || configuredKnownHostsFile.isBlank()
-                ? Paths.get(System.getProperty("user.home"), ".ssh", "known_hosts")
-                : Paths.get(configuredKnownHostsFile.trim());
-        if (!Files.isRegularFile(knownHosts)) {
+            Path knownHosts = configuredKnownHostsFile == null || configuredKnownHostsFile.isBlank()
+                    ? Paths.get(System.getProperty("user.home"), ".ssh", "known_hosts")
+                    : Paths.get(configuredKnownHostsFile.trim());
+            if (!Files.isRegularFile(knownHosts)) {
+                throw new SecurityException("SSH known_hosts file is required; configure OWNAGENT_GIT_KNOWN_HOSTS_FILE");
+            }
+
+            String command = "ssh -i \"" + keyPath.replace("\\", "/")
+                    + "\" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+                    + " -o UserKnownHostsFile=\"" + knownHosts.toAbsolutePath().toString().replace("\\", "/")
+                    + "\" -o ForwardAgent=no -o ClearAllForwardings=yes";
+            env.put("GIT_SSH_COMMAND", command);
+            return tempKeyFile;
+        } catch (IOException | RuntimeException error) {
             if (tempKeyFile != null) tempKeyFile.delete();
-            throw new SecurityException("SSH known_hosts file is required; configure OWNAGENT_GIT_KNOWN_HOSTS_FILE");
+            throw error;
         }
-
-        String command = "ssh -i \"" + keyPath.replace("\\", "/")
-                + "\" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
-                + " -o UserKnownHostsFile=\"" + knownHosts.toAbsolutePath().toString().replace("\\", "/")
-                + "\" -o ForwardAgent=no -o ClearAllForwardings=yes";
-        env.put("GIT_SSH_COMMAND", command);
-        return tempKeyFile;
     }
 
     private void configureTokenAuth(String accessToken, Map<String, String> env) {
@@ -730,7 +737,11 @@ public class GitService {
         if (!cleanBranch.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
                 || cleanBranch.contains("..") || cleanBranch.contains("//")
                 || cleanBranch.endsWith("/") || cleanBranch.endsWith(".lock")
-                || cleanBranch.contains("@{")) {
+                || cleanBranch.contains("@{")
+                || !targetBase.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
+                || targetBase.contains("..") || targetBase.contains("//")
+                || targetBase.endsWith("/") || targetBase.endsWith(".lock")
+                || targetBase.contains("@{")) {
             res.put("ok", false);
             res.put("error", "Invalid Git branch name");
             return res;
