@@ -17,9 +17,10 @@ ToolHandler = Callable[[dict[str, Any]], dict[str, Any]]
 class LocalWorker:
     """Poll OwnAgent and execute only explicitly registered local Python functions.
 
-    The Worker uses the Agent API key and can only claim Actions belonging to that Agent.
-    Handler exceptions are marked UNKNOWN because a partial external side effect may have
-    happened before the exception was raised. The Worker never retries an Action itself.
+    The Worker uses both the Agent API key (Agent scope) and a separate Worker API key
+    (Worker identity). Handler exceptions are marked UNKNOWN because a partial external
+    side effect may have happened before the exception was raised. The Worker never retries
+    an Action itself.
     """
 
     def __init__(
@@ -31,6 +32,8 @@ class LocalWorker:
     ) -> None:
         if poll_interval <= 0 or heartbeat_interval <= 0:
             raise ValueError("poll_interval and heartbeat_interval must be positive")
+        if not client.worker_api_key_configured:
+            raise ValueError("OwnAgentClient requires worker_api_key to start a Local Worker")
         self._client = client
         self._poll_interval = poll_interval
         self._heartbeat_interval = heartbeat_interval
