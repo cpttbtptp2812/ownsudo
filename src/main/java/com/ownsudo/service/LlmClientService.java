@@ -43,7 +43,7 @@ public class LlmClientService {
         configRepository.save(new SystemConfigEntity(key, value));
     }
 
-    private void validateProviderBaseUrl(String rawBaseUrl) {
+    public void validateProviderBaseUrl(String rawBaseUrl) {
         URI uri = URI.create(rawBaseUrl);
         String scheme = uri.getScheme();
         String host = uri.getHost();
