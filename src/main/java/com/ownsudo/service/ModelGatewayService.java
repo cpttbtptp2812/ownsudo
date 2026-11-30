@@ -104,11 +104,11 @@ public class ModelGatewayService {
         FailoverContext ctx = new FailoverContext();
         checkCircuitRecovery();
 
-        String configuredBaseUrl = llmClientService.getConfig("LLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1");
-        String configuredModel = llmClientService.getConfig("LLM_MODEL", "qwen-plus");
+        String configuredBaseUrl = llmClientService.getConfig("LLM_BASE_URL", "").trim();
+        String configuredModel = llmClientService.getConfig("LLM_MODEL", "").trim();
         String apiKey = llmClientService.getConfig("LLM_API_KEY", llmClientService.getConfig("DEEPSEEK_API_KEY", ""));
 
-        boolean isLocal = configuredBaseUrl.contains("11434");
+        boolean isLocal = configuredBaseUrl.contains("11434") || configuredBaseUrl.contains("localhost") || configuredBaseUrl.contains("127.0.0.1");
         String selectedModel = customModel != null && !customModel.isBlank() ? customModel : configuredModel;
         ctx.primaryChannel = configuredBaseUrl.isBlank()
                 ? "主模型未配置"
@@ -119,14 +119,23 @@ public class ModelGatewayService {
         if ("OPEN".equals(circuitState)) {
             long switchStart = System.currentTimeMillis();
             ctx.triggered = true;
-            ctx.reason = "主通道处于熔断隔离期 (OPEN)，已自动降级";
+            ctx.reason = "主通道处于熔断隔离期 (OPEN)";
             ctx.circuitState = "OPEN";
-            ctx.switchLatencyMs = Math.max(12, System.currentTimeMillis() - switchStart);
+            onReasoning.accept("\n> ⚠️ **[网关熔断提示]** 主通道处于 OPEN 状态，正在尝试备用端点；若备用端点不可用，将返回诊断提示。\n\n");
 
-            onReasoning.accept("\n> ⚠️ **[高可用网关熔断提示]** 主通道处于断路器熔断隔离期 (OPEN)！\n> - 降级策略：请求直接分流至备用私有算力通道\n> - 保障指标：业务零感知中断，当前熔断隔离剩余约 " +
-                    Math.max(1, (RECOVERY_TIMEOUT_MS - (System.currentTimeMillis() - lastFailureTime.get())) / 1000) + "s。\n\n");
+            ctx.fallbackSucceeded = executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+            ctx.switchLatencyMs = System.currentTimeMillis() - switchStart;
+            if (!ctx.fallbackSucceeded) ctx.reason += "；备用端点未能生成模型回复";
+            return ctx;
+        }
 
-            executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+        if (configuredBaseUrl.isBlank() || configuredModel.isBlank()) {
+            long switchStart = System.currentTimeMillis();
+            ctx.triggered = true;
+            ctx.reason = "主模型服务地址或模型名称未配置";
+            ctx.fallbackSucceeded = executeFallbackStream(messages, onDelta, onReasoning, onUsage, isClientConnected);
+            ctx.switchLatencyMs = System.currentTimeMillis() - switchStart;
+            if (!ctx.fallbackSucceeded) ctx.reason += "；备用模型未成功执行";
             return ctx;
         }
 
