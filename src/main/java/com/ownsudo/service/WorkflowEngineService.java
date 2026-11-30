@@ -849,10 +849,10 @@ public class WorkflowEngineService {
                 }
                 Object rawConfig = step.get("config");
                 Map<?, ?> config = rawConfig instanceof Map<?, ?> ? (Map<?, ?>) rawConfig : Collections.emptyMap();
-                if ("RULE_CHECK".equals(type) && String.valueOf(config.getOrDefault("ruleExpr", "")).isBlank()) {
+                if ("RULE_CHECK".equals(type) && (config.get("ruleExpr") == null || String.valueOf(config.get("ruleExpr")).isBlank())) {
                     throw new IllegalArgumentException("RULE_CHECK node " + id + " requires ruleExpr");
                 }
-                if ("HTTP_TOOL".equals(type) && String.valueOf(config.getOrDefault("apiUrl", "")).isBlank()) {
+                if ("HTTP_TOOL".equals(type) && (config.get("apiUrl") == null || String.valueOf(config.get("apiUrl")).isBlank())) {
                     throw new IllegalArgumentException("HTTP_TOOL node " + id + " requires apiUrl");
                 }
             }
