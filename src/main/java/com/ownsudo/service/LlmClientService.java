@@ -44,10 +44,19 @@ public class LlmClientService {
      * 严防向前端透出虚假的绿灯在线假象
      */
     public Map<String, Object> probeModelConnectivity() {
-        String baseUrl = getConfig("LLM_BASE_URL", "http://localhost:11434/v1");
-        String model = getConfig("LLM_MODEL", "deepseek-coder");
+        String baseUrl = getConfig("LLM_BASE_URL", "").trim();
+        String model = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
 
+        if (baseUrl.isBlank() || model.isBlank()) {
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("connected", false);
+            res.put("provider", "未配置");
+            res.put("model", model);
+            res.put("status", "NOT_CONFIGURED");
+            res.put("message", "尚未配置模型服务地址和模型名称");
+            return res;
+        }
         boolean isLocal = baseUrl.contains("11434") || baseUrl.contains("localhost") || baseUrl.contains("127.0.0.1");
 
         // 1. 若配置为云端且无有效 API Key，直接判定未连通
@@ -57,7 +66,7 @@ public class LlmClientService {
             res.put("provider", "云端大模型");
             res.put("model", model);
             res.put("status", "NO_API_KEY");
-            res.put("message", "未配置云端 API Key，当前由高仿真离线沙箱接管");
+            res.put("message", "未配置云端 API Key，模型服务尚未连通");
             return res;
         }
 
@@ -132,7 +141,7 @@ public class LlmClientService {
             AtomicBoolean isClientConnected
     ) throws Exception {
         String configuredBaseUrl = getConfig("LLM_BASE_URL", "https://ollama.com/v1");
-        String configuredModel = getConfig("LLM_MODEL", "gemma4:31b-cloud");
+        String configuredModel = getConfig("LLM_MODEL", "").trim();
         String apiKey = getConfig("LLM_API_KEY", getConfig("DEEPSEEK_API_KEY", ""));
 
         boolean isLocalOllama = configuredBaseUrl.contains("11434");
