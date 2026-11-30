@@ -328,28 +328,30 @@ public class WorkflowEngineService {
 
     private String generateAuditSummaryReport(String instanceId, List<NodeExecution> previousNodes, Map<String, Object> ctx) {
         StringBuilder sb = new StringBuilder();
-        sb.append("【企业级智能合规流水线端到端存证凭据】\n\n");
-        sb.append("■ 流程实例编号: ").append(instanceId).append("\n");
-        sb.append("■ 审计时间戳: ").append(LocalDateTime.now().toString()).append("\n");
-        sb.append("■ 前置执行节点调度拓扑:\n");
-        for (NodeExecution n : previousNodes) {
-            sb.append("  • [").append(n.getNodeName()).append("] 类型: ").append(n.getNodeType())
-              .append(" | 状态: ").append(n.getStatus())
-              .append(" (物理耗时: ").append(n.getLatencyMs()).append("ms)\n");
+        sb.append("OwnAgent workflow execution summary\\n\\n");
+        sb.append("Instance: ").append(instanceId).append("\\n");
+        sb.append("Generated at: ").append(LocalDateTime.now()).append("\\n");
+        sb.append("Executed nodes:\\n");
+        for (NodeExecution node : previousNodes) {
+            sb.append("- ").append(node.getNodeName())
+                    .append(" | type=").append(node.getNodeType())
+                    .append(" | status=").append(node.getStatus())
+                    .append(" | durationMs=").append(node.getLatencyMs()).append("\\n");
         }
-        sb.append("\n■ 关键业务要素提取:\n");
-        ctx.forEach((k, v) -> {
-            if (!k.startsWith("last") && !k.startsWith("human")) {
-                sb.append("  • ").append(k).append(" = ").append(v).append("\n");
+        sb.append("\\nExtracted context:\\n");
+        ctx.forEach((key, value) -> {
+            if (!key.startsWith("last") && !key.startsWith("human")) {
+                sb.append("- ").append(key).append(" = ").append(value).append("\\n");
             }
         });
-
-        boolean passed = !Boolean.FALSE.equals(ctx.get("rulePassed"));
-        sb.append("\n■ 规约裁决结论: ").append(passed ? "✅ 业务规则校验合规（绿色通道准入）" : "⚠️ 触发高危或超标预警（需审批备案）").append("\n");
+        Object ruleResult = ctx.get("rulePassed");
+        String ruleStatus = Boolean.TRUE.equals(ruleResult) ? "PASSED"
+                : Boolean.FALSE.equals(ruleResult) ? "REJECTED" : "NOT_EVALUATED";
+        sb.append("\\nRule evaluation: ").append(ruleStatus).append("\\n");
         if (Boolean.TRUE.equals(ctx.get("humanApproved"))) {
-            sb.append("■ 人工授权闸口: ✅ 管理员已在线通过 2PC 联合复核授权\n");
+            sb.append("Human approval: APPROVED\\n");
         }
-        sb.append("■ Merkle 审计防伪根哈希: 0x").append(sha256(instanceId + ":" + ctx.hashCode())).append("\n");
+        sb.append("Note: locally rendered summary; not an LLM response or ledger certificate.\\n");
         return sb.toString();
     }
 
