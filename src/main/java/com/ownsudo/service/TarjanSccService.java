@@ -43,16 +43,22 @@ public class TarjanSccService {
         List<List<String>> sccs = new ArrayList<>();
         int[] index = {0};
 
-        // Build adjacency list: dependency -> target
+        // Build adjacency list (dependency -> target) and indegree for a real topological sort.
         Map<String, List<String>> adj = new HashMap<>();
+        Map<String, Integer> indegree = new HashMap<>();
+        boolean hasSelfLoop = false;
         for (String id : nodeIds) {
             adj.put(id, new ArrayList<>());
+            indegree.put(id, 0);
         }
         for (Map.Entry<String, List<String>> entry : dependencies.entrySet()) {
             String target = entry.getKey();
+            if (!adj.containsKey(target)) continue;
             for (String dep : entry.getValue()) {
                 if (adj.containsKey(dep)) {
                     adj.get(dep).add(target);
+                    indegree.merge(target, 1, Integer::sum);
+                    if (dep.equals(target)) hasSelfLoop = true;
                 }
             }
         }
@@ -66,17 +72,31 @@ public class TarjanSccService {
         report.setSccCount(sccs.size());
         report.setSccComponents(sccs);
 
-        boolean hasCycle = sccs.stream().anyMatch(c -> c.size() > 1);
+        boolean multiNodeCycle = sccs.stream().anyMatch(component -> component.size() > 1);
+        List<String> topologicalOrder = new ArrayList<>();
+        Deque<String> ready = new ArrayDeque<>();
+        for (String id : nodeIds) {
+            if (indegree.getOrDefault(id, 0) == 0) ready.addLast(id);
+        }
+        while (!ready.isEmpty()) {
+            String current = ready.removeFirst();
+            topologicalOrder.add(current);
+            for (String target : adj.getOrDefault(current, Collections.emptyList())) {
+                int remaining = indegree.merge(target, -1, Integer::sum);
+                if (remaining == 0) ready.addLast(target);
+            }
+        }
+
+        boolean hasCycle = multiNodeCycle || hasSelfLoop || topologicalOrder.size() != nodeIds.size();
         report.setHasCycle(hasCycle);
         report.setAcyclic(!hasCycle);
-        report.setTopologicalOrder(nodeIds);
+        report.setTopologicalOrder(hasCycle ? Collections.emptyList() : topologicalOrder);
 
         List<Map<String, String>> diags = new ArrayList<>();
         if (hasCycle) {
-            diags.add(Map.of("level", "ERROR", "msg", "Tarjan 算法检测到有向环路死锁，强连通分量包含顶点数 > 1，禁止调度执行！"));
+            diags.add(Map.of("level", "ERROR", "msg", "Dependency graph contains a cycle (including self-loops); execution must be blocked."));
         } else {
-            diags.add(Map.of("level", "INFO", "msg", "Tarjan SCC 拓扑数学级证明通过：全图为严格有向无环图 (DAG)，无死锁环路"));
-            diags.add(Map.of("level", "INFO", "msg", "I/O 强契约推导：上下游参数管道映射率 100%，契约断言通过"));
+            diags.add(Map.of("level", "INFO", "msg", "No dependency cycles detected; topological order was derived from the declared dependency edges."));
         }
         report.setDiagnostics(diags);
 
