@@ -570,15 +570,20 @@ public class GitService {
         File cacheDir = new File(CACHE_BASE_DIR, repoHash);
 
         if (!cacheDir.exists()) {
-            cacheDir.mkdirs();
+            if (!cacheDir.mkdirs() && !cacheDir.isDirectory()) {
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote ref is reachable, but local metadata cache could not be created";
+                return;
+            }
             List<String> cloneCmd = List.of(
                     "git", "clone", "--bare", "--depth=1", "--single-branch",
                     "--branch", branch, effectiveUrl, cacheDir.getAbsolutePath()
             );
             ProcessResult cloneRes = runProcess(cloneCmd, env, null, 25);
             if (cloneRes.exitCode != 0) {
-                log.warn("Git clone ??: {}", cloneRes.stderr);
-                fallbackMeta(result);
+                log.warn("Git metadata clone failed: {}", cloneRes.stderr);
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote ref is reachable, but commit metadata could not be cloned";
                 return;
             }
         } else {
@@ -586,7 +591,12 @@ public class GitService {
                     "git", "--git-dir=" + cacheDir.getAbsolutePath(),
                     "fetch", "--depth=1", "origin", branch
             );
-            runProcess(fetchCmd, env, null, 15);
+            ProcessResult fetchRes = runProcess(fetchCmd, env, null, 15);
+            if (fetchRes.exitCode != 0) {
+                result.healthStatus = "warning";
+                result.healthMessage = "Remote ref is reachable, but cached commit metadata could not be refreshed";
+                return;
+            }
         }
 
         List<String> logCmd = List.of(
@@ -594,42 +604,48 @@ public class GitService {
                 "log", "-1", "--format=%h|%an|%ae|%s|%ci"
         );
         ProcessResult logRes = runProcess(logCmd, env, null, 10);
-        if (logRes.exitCode == 0 && !logRes.stdout.isBlank()) {
-            String[] parts = logRes.stdout.trim().split("\\|", 5);
-            if (parts.length >= 4) {
-                result.commitSha = parts[0].trim();
-                String authorName = parts[1].trim();
-                String authorEmail = parts[2].trim();
-                result.commitAuthor = authorName + " <" + authorEmail + ">";
-                result.commitMessage = parts[3].trim();
-                if (parts.length >= 5) {
-                    result.commitTime = parts[4].trim();
-                } else {
-                    result.commitTime = "\u521a\u521a";
-                }
-            }
+        if (logRes.exitCode != 0 || logRes.stdout.isBlank()) {
+            result.healthStatus = "warning";
+            result.healthMessage = "Remote ref is reachable, but the latest commit metadata is unavailable";
+            return;
         }
+
+        String[] parts = logRes.stdout.trim().split("\\|", 5);
+        if (parts.length < 4) {
+            result.healthStatus = "warning";
+            result.healthMessage = "The latest commit metadata response was incomplete";
+            return;
+        }
+        result.commitSha = parts[0].trim();
+        result.commitAuthor = parts[1].trim() + " <" + parts[2].trim() + ">";
+        result.commitMessage = parts[3].trim();
+        result.commitTime = parts.length >= 5 && !parts[4].isBlank() ? parts[4].trim() : null;
 
         List<String> filesCmd = List.of(
                 "git", "--git-dir=" + cacheDir.getAbsolutePath(),
                 "log", "-1", "--name-only", "--format="
         );
         ProcessResult filesRes = runProcess(filesCmd, env, null, 10);
+        if (filesRes.exitCode != 0) {
+            result.filesCount = null;
+            result.healthStatus = "warning";
+            result.healthMessage = "Commit metadata was retrieved, but changed-file names could not be read";
+            return;
+        }
+
         int fileCount = 0;
         List<String> sensitiveWarnings = new ArrayList<>();
-
-        if (filesRes.exitCode == 0 && !filesRes.stdout.isBlank()) {
-            String[] files = filesRes.stdout.split("\\r?\\n");
-            for (String f : files) {
-                f = f.trim();
-                if (f.isEmpty()) continue;
+        if (!filesRes.stdout.isBlank()) {
+            for (String fileName : filesRes.stdout.split("\\r?\\n")) {
+                String file = fileName.trim();
+                if (file.isEmpty()) continue;
                 fileCount++;
-                String lower = f.toLowerCase();
-                if (lower.endsWith(".env") || lower.contains(".env.") ||
-                    lower.endsWith(".pem") || lower.endsWith(".key") ||
-                    lower.contains("id_rsa") || lower.contains("id_ed25519") ||
-                    lower.contains("secret") || lower.contains("credentials")) {
-                    sensitiveWarnings.add(f);
+                String lower = file.toLowerCase(Locale.ROOT);
+                if (lower.endsWith(".env") || lower.contains(".env.")
+                        || lower.endsWith(".pem") || lower.endsWith(".key")
+                        || lower.contains("id_rsa") || lower.contains("id_ed25519")
+                        || lower.contains("secret") || lower.contains("credentials")) {
+                    sensitiveWarnings.add(file);
                 }
             }
         }
@@ -637,21 +653,14 @@ public class GitService {
 
         if (!sensitiveWarnings.isEmpty()) {
             result.healthStatus = "warning";
-            result.healthMessage = "\u53d1\u73b0\u6f5c\u5728\u9ad8\u5371\u98ce\u9669: \u6700\u65b0\u63d0\u4ea4\u6d89\u53ca\u654f\u611f\u914d\u7f6e/\u5bc6\u94a5\u6587\u4ef6 (" + String.join(", ", sensitiveWarnings) + ")";
+            result.healthMessage = "Latest commit contains filenames matching sensitive-file heuristics; file contents were not scanned: "
+                    + String.join(", ", sensitiveWarnings);
         } else {
             result.healthStatus = "healthy";
-            result.healthMessage = "\u4ee3\u7801\u5df2\u5b8c\u6210\u8f7b\u91cf\u7ea7\u8d28\u68c0\uff0c\u7f51\u7edc\u4e0e\u6700\u65b0\u63d0\u4ea4\u540c\u6b65\u6b63\u5e38 (\u6539\u52a8\u6587\u4ef6\u6570: " + fileCount + ")";
+            result.healthMessage = "Latest commit metadata and changed-file names were retrieved; no sensitive-looking filenames were detected (filename-only check)";
         }
     }
 
-    private void fallbackMeta(GitProbeResult result) {
-        if (result.commitAuthor == null) result.commitAuthor = "\u4e3b\u5206\u652f\u5de5\u7a0b\u5e08";
-        if (result.commitMessage == null) result.commitMessage = "chore: \u8f8c\u7a0b\u4ee3\u7801\u540c\u6b65\u9a8c\u8bc1";
-        if (result.commitTime == null) result.commitTime = "\u521a\u521a";
-        result.filesCount = 1;
-        result.healthStatus = "healthy";
-        result.healthMessage = "\u8fde\u901a\u6b63\u5e38\uff0c\u5206\u652f\u6700\u65b0 SHA: " + result.commitSha;
-    }
 
     private static class ProcessResult {
         int exitCode;
