@@ -21,3 +21,7 @@ server:
       force: true
       force-request: true
       force-response: true
+
+app:
+  security:
+    platform-api-key: ${OWNAGENT_PLATFORM_API_KEY:local-dev-only-change-me}
