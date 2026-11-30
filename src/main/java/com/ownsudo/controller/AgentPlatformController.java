@@ -179,7 +179,8 @@ public class AgentPlatformController {
         int legacyToolCount = toolExecutor.getToolDefinitions().size();
         for (AgentEntity agent : list) {
             if (agent.getSelectedToolsJson() == null || agent.getSelectedToolsJson().isBlank()) {
-                agent.setToolsCount(legacyToolCount);
+                agent.setSelectedToolsJson("[]");
+                agent.setToolsCount(0);
             } else {
                 try {
                     Set<?> selected = objectMapper.readValue(agent.getSelectedToolsJson(),
@@ -223,7 +224,10 @@ public class AgentPlatformController {
         if (agent.getId() == null || agent.getId().trim().isEmpty()) {
             agent.setId("agent-" + UUID.randomUUID().toString().substring(0, 8));
         }
-        if (agent.getSelectedToolsJson() != null && !agent.getSelectedToolsJson().isBlank()) {
+        if (agent.getSelectedToolsJson() == null || agent.getSelectedToolsJson().isBlank()) {
+            agent.setSelectedToolsJson("[]");
+            agent.setToolsCount(0);
+        } else {
             try {
                 Set<String> selected = objectMapper.readValue(agent.getSelectedToolsJson(),
                         objectMapper.getTypeFactory().constructCollectionType(LinkedHashSet.class, String.class));
@@ -343,6 +347,9 @@ public class AgentPlatformController {
                         log.warn("Agent {} has invalid selected tool configuration; disabling tools for this run", agentId, invalidSelection);
                         allowedToolNames.set(Collections.emptySet());
                     }
+                } else {
+                    // Missing tool selection must never grant every registered tool by default.
+                    allowedToolNames.set(Collections.emptySet());
                 }
             }
         }
