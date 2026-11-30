@@ -275,15 +275,15 @@ public class ModelGatewayService {
      */
     public Map<String, Object> getGatewayStatus() {
         checkCircuitRecovery();
+        String baseUrl = llmClientService.getConfig("LLM_BASE_URL", "");
+        String model = llmClientService.getConfig("LLM_MODEL", "");
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("circuitState", circuitState);
         map.put("consecutiveFailures", consecutiveFailures.get());
-        map.put("simulateTimeout", simulatePrimaryTimeout.get());
-        map.put("simulateRateLimit", simulatePrimaryRateLimit.get());
-        map.put("primaryChannel", "阿里云通义千问 (Qwen-Plus)");
-        map.put("fallbackChannel", "本地私有化引擎 (Ollama / 备用模型)");
-        map.put("timeoutThresholdMs", 3000);
-        map.put("recoveryCooldownSec", 30);
+        map.put("primaryChannel", baseUrl.isBlank() ? "主模型未配置" : (model.isBlank() ? baseUrl : model + " (" + baseUrl + ")"));
+        map.put("fallbackChannel", "Ollama localhost:11434（可用性未探测）");
+        map.put("fallbackStatus", "NOT_PROBED");
+        map.put("recoveryCooldownSec", RECOVERY_TIMEOUT_MS / 1000);
         return map;
     }
 }
